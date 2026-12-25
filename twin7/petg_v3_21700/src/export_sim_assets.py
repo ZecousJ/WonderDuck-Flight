@@ -118,9 +118,8 @@ PALETTE = {
     "Gemfan_7040": finish("8299ae", .31, .18), "Gemfan_hub": finish("46586b", .34, .22),
     "Gemfan_tip": finish("ffb514", .32), "Gemfan_stripe": finish("fff9e2", .3),
     "Gemfan_tip_trail": finish("ffce5b", .4, .0, .14),
-    "21700_jacket": finish("177f90"), "21700_label": finish("33adbc"),
     "WAGO_body": finish("cfdae0", .34), "WAGO_lever": finish("ff730b", .34),
-    "XT60": finish("f99b16", .39), "UBEC": finish("327190"),
+    "XT60": finish("f99b16", .39),
     "FR4": finish("246054"), "Silicon": finish("1d2327", .58),
     "Optics": finish("154765", .16, .38), "Shell": finish("393f47", .42),
     "White": finish("f7f5e9"), "Black": finish("24292e", .54),
@@ -140,7 +139,7 @@ SLOTS = {
     "pupil": "Optics", "lens": "Optics", "optic": "Optics", "iris": "Optics", "port": "Black",
     "clear": "WAGO_body", "hazel": "WAGO_lever", "cast": "PETG_grey", "slate": "Shell",
     "Charcoal nylon": "PETG_graphite", "Anodized aluminium": "PETG_grey",
-    "Black silicone": "Black", "Skywalker rating label": "White",
+    "Black silicone": "Black",
 }
 
 
@@ -166,10 +165,8 @@ def material(name, slot):
         return "WAGO_lever"
     if name.startswith("XT60 • ") and slot in ("crimson", "amber"):
         return "XT60"
-    special = {"CF328": "CF328_carbon", "battery_6S1P_21700": "21700_jacket",
-               "silver jacket": "21700_label", "hazard stripe": "w2", "UBEC_Hobbywing_5A_body": "UBEC"}
-    if name in special:
-        return special[name]
+    if name == "CF328":
+        return "CF328_carbon"
     return slot if slot in PALETTE else SLOTS[slot]
 
 

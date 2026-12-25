@@ -45,7 +45,7 @@
   },
   "usb_c": {
     "USB-C to USB-C • round": {
-      "home_gap_mm": 0.5375946961661405,
+      "home_gap_mm": 0.5503178561154136,
       "nearest": "p_head_roll_06"
     },
     "USB-C • MicoAir405v2 90°": {
@@ -1748,7 +1748,7 @@
       ]
     }
   },
-  "checked": 3012,
+  "checked": 2976,
   "hits": {},
   "method": "Blender triangle readback and FCL. HOME plus independent hip yaw, roll, pitch grids in degrees. Stock intersections of the moving hip pitch link recorded separately. Wire hits use unflexed routing.",
   "pad_clearance_mm": {

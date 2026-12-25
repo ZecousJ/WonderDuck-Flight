@@ -26,19 +26,19 @@
       6.200000643730164
     ],
     "lead_diameter_mm": 3.0,
-    "length_mm": 195.94265302550374,
+    "length_mm": 195.98511040861098,
     "window_clearances_mm": {
       "07_controller_lower": {
         "plug_sweep": 1.807545651274081,
         "cy_12p6x6p6_sweep": 0.47000495791436947,
         "lead_exit_sweep": 8.232814560861613,
-        "installed_lead": 5.2014519261628145
+        "installed_lead": 8.232814560861613
       },
       "08_controller_lid": {
         "plug_sweep": 5.200000014156104,
         "cy_12p6x6p6_sweep": 4.100000493973494,
-        "lead_exit_sweep": 1.4320630738183717,
-        "installed_lead": 1.432063073818377
+        "lead_exit_sweep": 1.2739578517662615,
+        "installed_lead": 1.2739578517662558
       }
     },
     "nearest": {
@@ -47,21 +47,21 @@
         "nearest": "USB-C • tongue"
       },
       "exit_sweep": {
-        "gap_mm": 1.4320630738183717,
-        "nearest": "08_controller_lid"
+        "gap_mm": 1.2247482525648883,
+        "nearest": "flowR → OF3"
       },
       "host": {
         "gap_mm": 0.11315629202741333,
         "nearest": "OEM 856"
       },
       "lead": {
-        "gap_mm": 0.5375946961661405,
+        "gap_mm": 0.5503178561154136,
         "nearest": "p_head_roll_06"
       }
     },
     "legacy_objects": [],
     "method": "HOME meshes. Continuous convex sweeps of external elbow and first 40 lead segments. Socket tongues are mating surfaces. Full cable checked against installed obstacles.",
-    "min_bend_radius_mm": 17.586608348983447
+    "min_bend_radius_mm": 16.756371593724275
   },
   "lid_seating_hits": {},
   "lid_lift_step_mm": 0.25,
@@ -74,53 +74,37 @@
   "seat_contacts": {
     "bal0 → XH0": [
       "XH • balance",
-      "battery_6S1P_21700",
       "silver jacket"
     ],
     "bal1 → XH1": [
       "XH • balance",
-      "battery_6S1P_21700",
       "silver jacket"
     ],
     "bal2 → XH2": [
       "XH • balance",
-      "battery_6S1P_21700",
       "silver jacket"
     ],
     "bal3 → XH3": [
       "XH • balance",
-      "battery_6S1P_21700",
       "silver jacket"
     ],
     "bal4 → XH4": [
       "XH • balance",
-      "battery_6S1P_21700",
       "silver jacket"
     ],
     "bal5 → XH5": [
       "XH • balance",
-      "battery_6S1P_21700",
       "silver jacket"
     ],
     "bal6 → XH6": [
       "XH • balance",
-      "battery_6S1P_21700",
       "silver jacket"
     ],
     "battG → qInG": [
-      "battery_6S1P_21700",
-      "silver jacket"
+      "hazard stripe"
     ],
     "battP → qInP": [
-      "battery_6S1P_21700",
-      "hazard stripe",
-      "silver jacket"
-    ],
-    "becinG → gA2": [
-      "UBEC_Hobbywing_5A_body"
-    ],
-    "becinP → pv3": [
-      "UBEC_Hobbywing_5A_body"
+      "hazard stripe"
     ],
     "becoutG → busG": [
       "2P • housing",
@@ -196,13 +180,7 @@
     "LescB → Ljr2": [
       "Hardware"
     ],
-    "LescNC → Ljr1": [
-      "Hardware"
-    ],
     "LescW → Ljr0": [
-      "Hardware"
-    ],
-    "LescY → Lpark": [
       "Hardware"
     ],
     "mx0 → split0": [
@@ -270,8 +248,8 @@
     ]
   },
   "wire_to_wire_hits": [],
-  "wire_count": 64,
-  "wire_pair_count": 2016,
+  "wire_count": 60,
+  "wire_pair_count": 1770,
   "wire_bend_radius_mm": {
     "bal0 → XH0": {
       "wire_radius_mm": 0.44,
@@ -529,11 +507,11 @@
     "USB-C to USB-C • round": {
       "wire_radius_mm": 1.5,
       "required_mm": 8.0,
-      "min_bend_radius_mm": 17.586608348983447,
+      "min_bend_radius_mm": 16.756371593724275,
       "center_mm": [
-        -82.5368,
-        -13.3999,
-        77.8291
+        -82.5421,
+        -13.4065,
+        78.0743
       ],
       "samples": 801
     },
@@ -625,17 +603,6 @@
       ],
       "samples": 345
     },
-    "LescNC → Ljr1": {
-      "wire_radius_mm": 0.46,
-      "required_mm": 4.0,
-      "min_bend_radius_mm": 4.124951183385363,
-      "center_mm": [
-        -43.5843,
-        88.1672,
-        49.4867
-      ],
-      "samples": 363
-    },
     "LescW → Ljr0": {
       "wire_radius_mm": 0.46,
       "required_mm": 4.0,
@@ -646,17 +613,6 @@
         49.4864
       ],
       "samples": 368
-    },
-    "LescY → Lpark": {
-      "wire_radius_mm": 0.46,
-      "required_mm": 4.0,
-      "min_bend_radius_mm": 5.095331246500696,
-      "center_mm": [
-        -40.742,
-        88.1676,
-        49.4891
-      ],
-      "samples": 356
     },
     "Ljr22 → gC2": {
       "wire_radius_mm": 0.48,
@@ -812,17 +768,6 @@
       ],
       "samples": 345
     },
-    "RescNC → Rjr1": {
-      "wire_radius_mm": 0.46,
-      "required_mm": 4.0,
-      "min_bend_radius_mm": 4.124951183385363,
-      "center_mm": [
-        -43.5843,
-        -88.1672,
-        49.4867
-      ],
-      "samples": 363
-    },
     "RescW → Rjr0": {
       "wire_radius_mm": 0.46,
       "required_mm": 4.0,
@@ -833,17 +778,6 @@
         49.4864
       ],
       "samples": 368
-    },
-    "RescY → Rpark": {
-      "wire_radius_mm": 0.46,
-      "required_mm": 4.0,
-      "min_bend_radius_mm": 5.095331246500696,
-      "center_mm": [
-        -40.742,
-        -88.1676,
-        49.4891
-      ],
-      "samples": 356
     },
     "Rjr22 → gC3": {
       "wire_radius_mm": 0.48,

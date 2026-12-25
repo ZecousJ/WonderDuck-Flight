@@ -32,3 +32,6 @@ POD_CUT=81.
 LID_BREAK=-61.
 LID_MID=89.5
 LID_LIP=86.3
+
+# MTF-02P plug opening in the +Y rail of 03. The socket spans 4.3-11.2 mm from the front board edge.
+FLOW_PLUG=(-92.,-81.)  # 2.0 mm stays between this opening and the tie slot

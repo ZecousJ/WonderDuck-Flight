@@ -18,7 +18,7 @@
   "03_battery_shelf.stl": {
     "watertight": true,
     "bodies": 1,
-    "volume_mm3": 84039.64102513662,
+    "volume_mm3": 83949.93482844699,
     "non_manifold_edges": 0,
     "reused": false,
     "step_part": "03_battery_shelf"
@@ -74,7 +74,7 @@
   "05_shoe_L.stl": {
     "watertight": true,
     "bodies": 1,
-    "volume_mm3": 33706.92589883357,
+    "volume_mm3": 33706.92587135918,
     "non_manifold_edges": 0,
     "reused": false,
     "step_part": "05_shoe_L"
@@ -82,7 +82,7 @@
   "05_shoe_R.stl": {
     "watertight": true,
     "bodies": 1,
-    "volume_mm3": 33706.92666359783,
+    "volume_mm3": 33706.92611694142,
     "non_manifold_edges": 0,
     "reused": false,
     "step_part": "05_shoe_R"

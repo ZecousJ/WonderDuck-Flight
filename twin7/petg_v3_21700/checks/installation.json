@@ -397,8 +397,10 @@
     "travel_mm": 50,
     "intersection_mm3": 0,
     "slot_width_mm": 22.1,
-    "forward_stop_mm3": 25.1232131,
-    "rear_stop_mm3": 7.0487607
+    "socket_mm3": 0,
+    "plug_mm3": {},
+    "forward_stop_mm3": 14.9210707,
+    "rear_stop_mm3": 0.0376262
   },
   "sleeves": {
     "0": {

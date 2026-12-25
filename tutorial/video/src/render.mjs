@@ -2,7 +2,8 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http'; import { once } from 'node:events'; import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile, stat } from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { setTimeout as delay } from 'node:timers/promises';
-const src = path.dirname(fileURLToPath(import.meta.url)), root = path.join(src, '..'), B = path.join(root, 'build'), three = path.resolve(root, '../../../microduck-simulator/app/node_modules/three');
+const src = path.dirname(fileURLToPath(import.meta.url)), root = path.join(src, '..'), B = path.join(root, 'build'), three = path.resolve(process.env.THREE_DIR ?? path.join(root, '../../../microduck-simulator/app/node_modules/three'));
+if (!existsSync(path.join(three, 'build/three.module.js'))) throw Error('找不到 three.js：' + three + '，用 THREE_DIR 指定目录');
 const json = f => JSON.parse(readFileSync(path.join(B, f), 'utf8')), FPS = 30;
 const data = { tl: json('timeline.json'), manifest: json('manifest.json'), leads: json('leads.json') };
 const html = `<!doctype html><meta charset=utf-8><script type=importmap>{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script><canvas id=c width=1920 height=1080></canvas><script type=module src=/src/engine.js></script>`;

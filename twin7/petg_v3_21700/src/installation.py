@@ -48,10 +48,14 @@ def run():
     print('nuts',nuts,flush=True)
     # Rectangular prisms conservatively enclose PCB corners, optics and SH shell.
     sensor=parts['MicoAir_MTF02P']
-    profiles=[(-93.6,-77.6,-10.8,10.8,-38.6,-37),(-91.6,-79.6,-8,8,-43.5,-38.6),(-88,-83.2,8,10.4,-41.6,-38.6)]
+    profiles=[(-93.6,-77.6,-10.8,10.8,-38.6,-37),(-91.8,-79.6,-8,8,-43.5,-38.6),(-88.6,-82.6,6.9,10.9,-41.6,-37.9)]
     assert sensor.cut(*(box(*p) for p in profiles)).Volume()<1e-6
     optical=dict(travel_mm=50,intersection_mm3=sum(overlap(shelf,box(a-50,*p)) for a,*p in profiles),
-        slot_width_mm=sum(ray(shelf,[-81,0,-38],1,d)[0] for d in [-1,1]),
+        slot_width_mm=sum(ray(shelf,[-79,0,-38],1,d)[0] for d in [-1,1]),
+        # Real socket, 0.3 mm wider at both ends than the vendor view, slid in with the bare board.
+        socket_mm3=overlap(shelf,box(-139.1,-81.6,8,10.9,-41.6,-38.1)),
+        # Plug and lead, entering along -Y with the board seated.
+        plug_mm3={k:v for k,v in ((k,overlap(b,box(-91.4,-81.3,10.9,30,-42.2,-38.1))) for k,b in parts.items() if k!='MicoAir_MTF02P') if v},
         forward_stop_mm3=overlap(shelf,sensor.translate((1,0,0))),
         rear_stop_mm3=overlap(parts['MTF_strap'],sensor.translate((-2,0,0))))
     sections={}
@@ -186,7 +190,7 @@ def run():
     assert len(nuts)==16 and all(v['intersection_mm3']==0 and v.get('bottom_open',True) for v in nuts.values())
     for k,v in nuts.items():
         if 'carrier' in k:assert min(v['wall_mm'],v['seat_to_mount_mm'])>=2.4 and v['tail_mm']>=.4 and v['across_flats_mm']==5.8
-    assert optical['intersection_mm3']==0 and optical['slot_width_mm']==22.1 and min(optical['forward_stop_mm3'],optical['rear_stop_mm3'])>0
+    assert optical['intersection_mm3']==optical['socket_mm3']==0 and not optical['plug_mm3'] and optical['slot_width_mm']==22.1 and min(optical['forward_stop_mm3'],optical['rear_stop_mm3'])>0
     assert central['min_edge_mm']>=.5 and min(central['sleeve_neighbours_mm'].values())>0
     assert abs(sum(stops)-328.4)<1e-5
     for v in sections.values():

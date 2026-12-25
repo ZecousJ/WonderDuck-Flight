@@ -4,10 +4,10 @@
   "neck_study_passed": true,
   "main_model": "three ST3 mounts and two removable neck ears",
   "vertical_TWR_at_45deg_45A": [
-    0.9013742268011268,
-    0.8906310655030881,
-    0.8078654685476292,
-    0.7992250013281618
+    0.9306030089648107,
+    0.9191562401084233,
+    0.8312654216432449,
+    0.8221199934035621
   ],
   "neck": {
     "screws": {
@@ -90,13 +90,13 @@
       "plug_sweep": 1.807545651274081,
       "cy_12p6x6p6_sweep": 0.47000495791436947,
       "lead_exit_sweep": 8.232814560861613,
-      "installed_lead": 5.2014519261628145
+      "installed_lead": 8.232814560861613
     },
     "08_controller_lid": {
       "plug_sweep": 5.200000014156104,
       "cy_12p6x6p6_sweep": 4.100000493973494,
-      "lead_exit_sweep": 1.4320630738183717,
-      "installed_lead": 1.432063073818377
+      "lead_exit_sweep": 1.2739578517662615,
+      "installed_lead": 1.2739578517662558
     }
   },
   "usb_c": {
@@ -105,11 +105,11 @@
     "stock_mm": 196.0,
     "diameter_mm": 3.0,
     "pitch_limit_deg": 27.5,
-    "min_chord_reserve_mm": 47.04588300631315,
-    "min_bend_mm": 10.580151349368268,
-    "min_gap_mm": 0.2329,
+    "min_chord_reserve_mm": 47.045883006313176,
+    "min_bend_mm": 10.710305543526204,
+    "min_gap_mm": 0.233,
     "colliding_poses": 0,
-    "max_length_error_mm": 0.1316820095361777,
+    "max_length_error_mm": 0.12603732228879494,
     "head_blocked": {
       "upright": 0,
       "home": 0,
@@ -163,12 +163,12 @@
     }
   ],
   "installed_layer_MPa": {
-    "hover_vertical": 4.5868039966920735,
-    "full_thrust_vertical": 8.809730511992672,
-    "full_thrust_fwd45": 5.33058878158011,
-    "full_thrust_aft45": 9.004325554118793,
-    "shock_2p5g": 11.40798037347729,
-    "landing_2p5g": 9.998292583693292
+    "hover_vertical": 4.586803996568117,
+    "full_thrust_vertical": 8.809730511754033,
+    "full_thrust_fwd45": 5.330588781468949,
+    "full_thrust_aft45": 9.004325553902525,
+    "shock_2p5g": 11.407980373206147,
+    "landing_2p5g": 9.998292583447276
   },
   "phase_skin_mm": 1.3061605170616124,
   "phase_length_error_mm": 0.0397530485611739,

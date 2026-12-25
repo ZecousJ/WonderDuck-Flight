@@ -51,8 +51,8 @@ export async function init(d) {
   const det = new Map();
   const byIdx = detail.parser.json.nodes; // 原始名（three 会清洗名字）
   for (const o of detail.scene.children) { const a = detail.parser.associations.get(o); det.set((byIdx[a?.nodes]?.name ?? raw(o)).replace(/\.\d+$/, ''), o); }
-  const swap = { FC_MicoAir405v2: 'D|FC', BusLinker_V3: 'D|BUS', MicoAir_MTF02P: 'D|FLOW', battery_6S1P_21700: 'D|BAT', tilt_servo_R: 'D|SERVO L', tilt_servo_L: 'D|SERVO R' };
-  for (const s of 'LR') { swap['motor_' + s] = 'D|MOTOR ' + s; swap['prop_' + s] = 'D|PROP ' + s; swap['nut_' + s] = 'D|NUT ' + s; swap['ESC_Skywalker80A_V2_' + s] = 'D|ESC ' + s; }
+  const swap = { FC_MicoAir405v2: 'D|FC', BusLinker_V3: 'D|BUS', MicoAir_MTF02P: 'D|FLOW', battery_6S1P_21700: 'D|BAT', UBEC_Hobbywing_5A: 'D|UBEC', tilt_servo_R: 'D|SERVO L', tilt_servo_L: 'D|SERVO R' };
+  for (const s of 'LR') { swap['motor_' + s] = 'D|MOTOR ' + s; swap['prop_' + s] = 'D|PROP ' + s; swap['nut_' + s] = 'D|NUT ' + s; swap['ESC_XRotor40A_' + s] = 'D|ESC ' + s; }
   for (const s of '+ABC') swap['WAGO_221_413_' + s] = 'D|WAGO ' + s;
   const pIdx = pack.parser.json.nodes;
   for (const o of [...pack.scene.children]) {
@@ -88,9 +88,10 @@ export async function init(d) {
   gtao = new GTAOPass(scene, cam, W, H); gtao.blendIntensity = 0.85;
   gtao.updateGtaoMaterial({ radius: 0.012, distanceExponent: 1.4, thickness: 0.02, scale: 1.1, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
-  const ov = gtao.overrideVisibility.bind(gtao);
-  gtao.overrideVisibility = () => { ov(); scene.background = null; for (const p of pieces.values()) if (p.h.visible && p.alpha < 0.98) { p.h.visible = false; p.cut = true; } };
-  const rs = gtao.restoreVisibility.bind(gtao); gtao.restoreVisibility = () => { scene.background = bgTex; for (const p of pieces.values()) if (p.cut) { p.h.visible = true; p.cut = false; } rs(); };
+  const u = gtao._overrideVisibility ? '_' : '', hideFn = u + 'overrideVisibility', showFn = u + 'restoreVisibility'; // three r17x 起方法名带下划线
+  const ov = gtao[hideFn].bind(gtao);
+  gtao[hideFn] = () => { ov(); scene.background = null; for (const p of pieces.values()) if (p.h.visible && p.alpha < 0.98) { p.h.visible = false; p.cut = true; } };
+  const rs = gtao[showFn].bind(gtao); gtao[showFn] = () => { scene.background = bgTex; for (const p of pieces.values()) if (p.cut) { p.h.visible = true; p.cut = false; } rs(); };
   composer.addPass(gtao); composer.addPass(new OutputPass());
   compile();
   return { pieces: pieces.size, total: data.tl.total };
@@ -215,7 +216,7 @@ function compile() {
           else if (a.k === 'shift') s.sh.push({ t, dur, a: MM(a.from), b: MM(a.to), bs: b.t0 });
           else if (a.k === 'shiftY') s.sh.push({ t, dur, a: MM(y(a.d)), b: V(), bs: b.t0 });
           else if (a.k === 'holdY') s.hold.push({ t0: b.t0, t1: end, add: MM(y(a.d)) });
-          else if (a.k === 'gather') s.hold.push({ t0: b.t0, t1: end, at: V(0, a.y / 1000, (a.z ?? 0) / 1000), flip: a.flip });
+          else if (a.k === 'gather') s.hold.push({ t0: b.t0, t1: end, at: V((a.x ?? 0) / 1000, a.y / 1000, (a.z ?? 0) / 1000), flip: a.flip });
           else if (a.k === 'pulse') s.pu.push([t, a.dur]);
           else if (a.k === 'lift') s.sh.push({ t, dur, a: V(), b: V(0, 0, a.z / 1000), bs: b.t0, until: end });
           else if (a.k === 'slide') s.sh.push({ t, dur, bump: MM(a.v), bs: b.t0 });
@@ -436,7 +437,7 @@ export function frame(t) {
     if (b.compass) { const f = u => easeOut((t - b.t0 - b.lead - u * b.speech) / 0.7), z = -0.135, o = V(-0.02, 0, z); arrow3(o, V(0.27, 0, z), ORANGE, '前 · 机头', f(0.2)); arrow3(o, V(-0.02, 0.22, z), TEAL, '左', f(0.4)); arrow3(o, V(-0.02, -0.22, z), BLUE, '右', f(0.55)); }
     if (!b.hero) head_(b, t); tags(b, t); panels(b, t);
     if (b.big) alpha(smooth((t - b.t0 - 0.8) / 0.4), () => { const [x, y] = project(V(AX.x, 0.19, 0.183)); g.strokeStyle = RED; g.lineWidth = 16; g.beginPath(); g.arc(x, y, 150, 0, 7); g.moveTo(x - 106, y - 106); g.lineTo(x + 106, y + 106); g.stroke(); rr(x + 190, y - 48, 300, 96, 16, RED); text(b.big, x + 340, y + 3, 50, '#fff', 700, 'center'); });
-    if (b.hero) { const u = t - b.t0, a = smooth((u - 0.2) / 0.6) * (b.end ? 1 : leave(b, t)); alpha(a, () => { const e = b.end; text(e ? '装配完成' : '装配教程', 90, 250, 104, INK, 700); text('WonderDuck Twin-7 飞行背包', 96, 350, 46, ORANGE, 700); text(e ? '首次试飞必须系留' : '10 步 · 从零件到台架首检', 96, 412, 30, MUTE, 500); text('T7-PETG-v3-21700　工程打样版 2026.12.24', 96, 458, 24, MUTE, 500); }); }
+    if (b.hero) { const u = t - b.t0, a = smooth((u - 0.2) / 0.6) * (b.end ? 1 : leave(b, t)); alpha(a, () => { const e = b.end; text(e ? '装配完成' : '装配教程', 90, 250, 104, INK, 700); text('WonderDuck Twin-7 飞行背包', 96, 350, 46, ORANGE, 700); text(e ? '首次试飞必须系留' : '10 步 · 从零件到台架首检', 96, 412, 30, MUTE, 500); text('T7-PETG-v3-21700　工程打样版 2026.12.25', 96, 458, 24, MUTE, 500); }); }
   }
   if (b.hero || b.card) head_(b, t); subtitle(b, t); progress(t);
   const a = Math.min((t - c.t0) / 0.35, (c.t1 - t) / 0.35), cardEdge = b.card ? (b.t0 + b.dur - t) / 0.3 : data.tl.beats[i - 1]?.card ? (t - b.t0) / 0.3 : 1, f = clamp(Math.min(a, cardEdge));

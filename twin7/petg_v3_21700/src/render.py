@@ -5,6 +5,7 @@ from numba import njit
 from PIL import Image,ImageFilter
 import json,sys
 colors=dict(yellow='ffb313',orange='ffad0b',amber='eb8511',graphite='393e45',black='22272c',bridge='535e69',carbon='282c32',ivory='f4f1e5',prop='414953',skirt='353b41',coil='e1894c',wire='353b43',rim='89909a',alloy='bec8cf',hub='4b5058',steel='b9c0c8',tin='bab8ac',pupil='0c1318',iris='2783a7',optic='132335',lens='1d3948',ice='79d0dd',clear='163449',w0='2e353d',w1='b03420',w2='e89d1a',pcb='255c57',case='363a3e',board='31765c',crimson='c93c30',gold='f4b93d',bearing='57606c',solder='949793',boot='343940')
+colors.update({'slate':'868d93','ink':'1b1f24','paint':'f4f3ec','nickel':'b9bfc3','w4':'e0e4e7','Black silicone':'2b2f34','wire':'2b2f34'})
 def rgb(c):return tuple(bytes.fromhex(c))
 def objects(s):
     for n,g in s.objects():
@@ -32,12 +33,8 @@ def objects(s):
         if n.startswith(('221 • lever','lever • rib')):tones=[rgb('ff760e')]
         if n.startswith('221 • wire entry'):tones=[rgb('2e3e4a')]
         if n.startswith('221 • cage'):tones=[rgb('b47145')]
-        if n.startswith('battery_6S'):tones=[rgb('167c8e')]
-        if n=='silver jacket':tones=[rgb('29a1ac')]
-        if n=='hazard stripe':tones=[rgb('ffb51b')]
         if n.startswith('skid_rear'):tones=[rgb('353d49')]
         if n.startswith(('10_battery','13_rear')):tones=[rgb('e8a319')]
-        if n.startswith('UBEC_Hobby'):tones=[rgb('31718c')]
         if n.startswith('fixing_bay'):tones=[rgb('ced5da')]
         if g.startswith('Harness • XT60 main'):tones=[rgb('f49b18')]
         if g.startswith('Wire • Battery'):tones=[rgb('c72b21' if 'battP' in n else '303844')]

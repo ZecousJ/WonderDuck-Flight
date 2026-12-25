@@ -348,6 +348,15 @@
       ]
     },
     {
+      "id": "esc",
+      "spec": "好盈 XRotor 40A 6S OPTO，56 × 25.2 × 12.4 mm，单只 40 g",
+      "quantity": 2,
+      "parts": [
+        "ESC_XRotor40A_L",
+        "ESC_XRotor40A_R"
+      ]
+    },
+    {
       "id": "usb_c",
       "quantity": 1,
       "parts": [
@@ -435,8 +444,6 @@
     "06_horn_adapter_L",
     "06_horn_adapter_R",
     "BusLinker_V3",
-    "ESC_Skywalker80A_V2_L",
-    "ESC_Skywalker80A_V2_R",
     "FC_MicoAir405v2",
     "MicoAir_MTF02P",
     "band_L0",

@@ -35,11 +35,11 @@ function plates(manifest) {
     [
       '00_overview',
       '整机与配平基准',
-      `HOME 姿态　/　CAD 基准 ${totalKg} kg（实装 XRotor 40A 约 2.445 kg）　/　33 件 PETG　/　121 钉 · 78 螺母　/　轴距 380 mm`,
+      `HOME 姿态　/　CAD 估算 ${totalKg} kg（465 g 电池）　/　33 件 PETG　/　121 钉 · 78 螺母　/　轴距 380 mm`,
       panel('背侧 · 双 7 寸外转子与 21700 电池仓', rear, [all], { robot: 'all' }),
       panel('前侧 · 免拆肩壳与独立颈前耳', front, [all], {
         robot: 'all',
-        badge: `实机约 2.445 kg　/　33 件 PETG　/　121 钉 · 78 螺母　/　X_axis = ${manifest.X_axis_mm.toFixed(2)} mm`,
+        badge: `约 ${totalKg} kg　/　33 件 PETG　/　121 钉 · 78 螺母　/　X_axis = ${manifest.X_axis_mm.toFixed(2)} mm`,
       }),
     ],
     [
@@ -67,7 +67,7 @@ function plates(manifest) {
     [
       '02_bay_accessories',
       '空仓外设、电池顶盖与双防撞架',
-      'MTF-02P 无胶滑入 03 底槽并用 2.5 mm 黑扎带后挡；UBEC 绑于 +Y 侧托；顶盖 10 与双防撞架外侧锁紧。',
+      'MTF-02P 先不插线，滑入 03 底槽后从 +Y 侧壁缺口插线，再用 2.5 mm 黑扎带后挡；UBEC 绑于 +Y 侧托；顶盖 10 与双防撞架外侧锁紧。',
       panel('仰视 · MTF-02P 无胶滑槽与仓内螺母', [-0.52, -0.72, -0.92], [
         ghost('03_battery_shelf$'),
         orig('MicoAir_MTF02P$', 'MTF-02P · 沿 +X 滑入 22.1 槽', [-26, 0, 0]),
@@ -120,7 +120,7 @@ function plates(manifest) {
         gold('CF328$', '328 mm 方碳管', [0, 0, 26], { aimOffset: [0, 95, 0] }),
         gold('cap[012]_', '6 压盖 cap0–2', [0, 0, 44], { pick: 'cap1_L' }),
         bolt('clamp_bolt', '12×M3×18 · −Z', 56, { pick: 'clamp_bolt10_L' }),
-        orig('ESC_Skywalker80A_V2_', '电调位（40A）', null, { pick: 'ESC_Skywalker80A_V2_R' }),
+        orig('ESC_XRotor40A_', 'XRotor 40A 电调', null, { pick: 'ESC_XRotor40A_R' }),
         teal('band_', '4 条绑带', null, { pick: 'band_R0' }),
       ]),
       panel('仰视透视 · 臂根 4×M3×8 与底面螺母窝', [0.42, -0.32, -0.94], [
@@ -330,7 +330,7 @@ function plates(manifest) {
 
 const html = `<!doctype html><meta charset="utf-8"><script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script><style>
 *{box-sizing:border-box}body{margin:0;width:1600px;height:1000px;overflow:hidden;background:#f4f6f9;color:#19232d;font:20px 'PingFang SC','Hiragino Sans GB','Helvetica Neue',sans-serif}header{margin:32px 40px 0;border-top:4px solid #263845;padding-top:16px}small,footer{font-size:17px;color:#405968}h1{margin:7px 0;font-size:39px}aside{position:absolute;right:42px;top:83px;display:flex;gap:18px;font-size:17px}i{display:inline-block;width:12px;height:12px;margin-right:5px}main{display:flex;margin:20px 32px;gap:16px}article{position:relative;width:760px;height:714px;overflow:hidden;border-top:1px solid #a3afb7}article h2{font-size:22px;margin:13px 10px;color:#263c49}article img{position:absolute;top:100px;left:0;width:760px;height:510px}article svg{position:absolute;inset:0;width:100%;height:100%}.tag{position:absolute;padding:6px 10px;background:#f4f6f9;border-bottom:2px solid;font-size:18px;font-weight:600;white-space:nowrap}footer{position:absolute;left:40px;right:40px;bottom:27px;border-top:1px solid #a3afb7;padding-top:13px;display:flex;justify-content:space-between}#note{position:absolute;bottom:83px;left:40px;margin:0;font-size:21px;color:#1e4149}.ax{position:absolute;bottom:4px;right:10px;font-size:15px;color:#546772}
-</style><header><small>WONDERDUCK　/　T7 v3 21700 · 双 7 寸装配图册 · 2026.12.24</small><h1></h1></header><aside></aside><main></main><p id="note"></p><footer><span>HOME　　+X 前　/　+Y 左　/　+Z 上</span><span>尺寸：mm　　·　　正交投影</span></footer>`;
+</style><header><small>WONDERDUCK　/　T7 v3 21700 · 双 7 寸装配图册 · 2026.12.25</small><h1></h1></header><aside></aside><main></main><p id="note"></p><footer><span>HOME　　+X 前　/　+Y 左　/　+Z 上</span><span>尺寸：mm　　·　　正交投影</span></footer>`;
 
 async function studio({ parts, fasteners, rig, poses, sheets }) {
   const T = await import('three');
@@ -900,7 +900,7 @@ async function run() {
     ['/pack', path.join(root, 'design/t7_guide_pack.glb')],
     ['/base', path.join(oem, 'robot_visual.glb')],
     ['/updates', path.join(oem, 'visual_updates.glb')],
-    ['/decoder.mjs', path.join(app, 'node_modules/meshoptimizer/meshopt_decoder.mjs')],
+    ['/decoder.mjs', process.env.THREE_DIR ? path.join(process.env.THREE_DIR, 'examples/jsm/libs/meshopt_decoder.module.js') : path.join(app, 'node_modules/meshoptimizer/meshopt_decoder.mjs')],
   ]);
   // Load manufacturer port reference images locally (no external network dependency)
   const portImages = new Map([
@@ -922,7 +922,7 @@ async function run() {
         res.end(html);
         return;
       }
-      const f = routes.get(u) ?? (u.startsWith('/three/') ? path.join(app, 'node_modules', u) : null);
+      const f = routes.get(u) ?? (u.startsWith('/three/') ? path.join(process.env.THREE_DIR ?? path.join(app, 'node_modules/three'), u.slice(7)) : null);
       if (!f) {
         res.writeHead(404).end();
         return;

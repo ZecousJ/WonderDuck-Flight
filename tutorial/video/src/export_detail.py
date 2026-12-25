@@ -31,6 +31,7 @@ for o in bpy.data.objects:
     elif c.startswith('Harness • ESC'):
         if not n.startswith('mark'): add('D|ESC ' + c[-1], o)
     elif n.startswith('Hardware'): add('D|ESC ' + side, o)
+    elif n == 'UBEC_Hobbywing_5A_body': add('D|UBEC', o)
     elif n.startswith('servo_'): add('W|' + n, o)
     elif c.startswith('HX •') or n.startswith('tilt_servo'): add('D|SERVO ' + side, o)
     elif 'motor shoe' in c:
@@ -77,6 +78,30 @@ for m in bpy.data.materials:
     if s.is_linked: mats[m.name] = [s.links[0].from_node.type, list(m.diffuse_color)]
 json.dump(mats, open(out + '/linked_mats.json', 'w'), ensure_ascii=False, indent=1)
 
+def drop(me):  # 留着顶点色会和材质颜色相乘
+    while me.color_attributes: me.color_attributes.remove(me.color_attributes[0])
+
+def paint(me):
+    """glTF 不带顶点色节点：把用顶点色上色的面按颜色分组，换成普通材质（舵机外壳靠这个才是黑的）。"""
+    slots = [i for i, m in enumerate(me.materials) if m and m.node_tree and any(n.type == 'VERTEX_COLOR' for n in m.node_tree.nodes)]
+    a = me.color_attributes.active_color
+    if not slots or a is None: return drop(me)
+    c = np.empty(len(a.data) * 4, np.float32); a.data.foreach_get('color', c); c = c.reshape(-1, 4)[:, :3]
+    at = np.empty(len(me.polygons), np.int32)
+    if a.domain == 'CORNER': me.polygons.foreach_get('loop_start', at)
+    else:
+        lo = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('loop_start', lo)
+        lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); at = lv[lo]
+    mi = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('material_index', mi)
+    use = np.isin(mi, slots); tone, idx = np.unique(c[at].round(3), axis=0, return_inverse=True); idx = idx.reshape(-1)
+    for k in np.unique(idx[use]):
+        name = 'VC %.3f %.3f %.3f' % tuple(tone[k]); m = bpy.data.materials.get(name)
+        if not m:
+            m = bpy.data.materials.new(name); m.use_nodes = True; b = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+            b.inputs['Base Color'].default_value = (*map(float, tone[k]), 1); b.inputs['Roughness'].default_value = 0.42
+        me.materials.append(m); mi[use & (idx == k)] = len(me.materials) - 1
+    me.polygons.foreach_set('material_index', mi); drop(me)
+
 col = bpy.data.collections.new('OUT'); sc.collection.children.link(col)
 made = []
 for g, obs in groups.items():
@@ -84,7 +109,7 @@ for g, obs in groups.items():
     for o in obs:
         me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
         if not len(me.polygons): continue
-        me.transform(o.matrix_world)
+        paint(me); me.transform(o.matrix_world)
         if o.matrix_world.determinant() < 0: me.flip_normals()
         t = bpy.data.objects.new('t', me); col.objects.link(t); tmp.append(t)
     if not tmp: print('EMPTY', g); continue

@@ -38,11 +38,13 @@ def ratio(m,axis):
     return 1-fraction,delta
 
 from dimensions import *
+from modules import ESC_GRAMS
 robot=json.load(open(ROOT/'results/mass.json'))
 book={p['name']:p['mass_kg']*1000 for p in CFG['parts']}
 stock=json.load(open(ROOT/'cad/analysis/petg-slicing.json'))['items']
 def measured(k,v):
     if k.startswith('WAGO_'):return WAGO_GRAMS
+    if k.startswith('ESC_'):return ESC_GRAMS
     if k.startswith('motor_'):return 62.
     if k.startswith('prop_'):return 8.
     if k.startswith(('band_','tie','UBEC_tie','MTF_strap')):return v*.00114

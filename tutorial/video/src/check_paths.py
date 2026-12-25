@@ -84,7 +84,7 @@ T=[('CF through 02 Y',['CF328'],['02_short_beam'],[0,330,0]),
 ('wago + +Y',['WAGO_221_413_+'],['03_battery_shelf'],[0,-35,0]),
 ('ear L -Y',['neck_ear_L'],['01_saddle'],[0,35,0]),
 ('flow +X',['MicoAir_MTF02P'],['03_battery_shelf'],[-50,0,0]),
-('ESC +Z',['ESC_Skywalker80A_V2_L'],[A[0]],[0,0,-50]),
+('ESC +Z',['ESC_XRotor40A_L'],[A[0]],[0,0,-50]),
 ('caps -Z',['cap0_L','cap1_L','cap2_L'],['CF328','02_short_beam',A[0]],[0,0,40]),
 ('coupler +Y',['06_horn_adapter_R','06_horn_plate_R'],[A[0],'pin_L'],[0,-25,0]),
 ('guard -Z',['Arc_L'],['05_shoe_L',A[0],'04d_outer_ear_L'],[0,0,50])]
@@ -112,6 +112,6 @@ for nd in J['nodes']:
     if 'mesh' not in nd: continue
     ac=[J['accessors'][p['attributes']['POSITION']] for p in J['meshes'][nd['mesh']]['primitives']]
     bb[nd['name']]=(np.min([a['min'] for a in ac],0)*1000,np.max([a['max'] for a in ac],0)*1000)
-for a,b in [('D|FC','FC_MicoAir405v2'),('D|BUS','BusLinker_V3'),('D|FLOW','MicoAir_MTF02P'),('D|BAT','battery_6S1P_21700'),('D|WAGO +','WAGO_221_413_+'),('D|WAGO A','WAGO_221_413_A'),('D|WAGO B','WAGO_221_413_B'),('D|WAGO C','WAGO_221_413_C'),('D|SERVO L','tilt_servo_R'),('D|SERVO R','tilt_servo_L'),('D|MOTOR L','motor_L'),('D|PROP L','prop_L'),('D|ESC L','ESC_Skywalker80A_V2_L')]:
+for a,b in [('D|FC','FC_MicoAir405v2'),('D|BUS','BusLinker_V3'),('D|FLOW','MicoAir_MTF02P'),('D|BAT','battery_6S1P_21700'),('D|WAGO +','WAGO_221_413_+'),('D|WAGO A','WAGO_221_413_A'),('D|WAGO B','WAGO_221_413_B'),('D|WAGO C','WAGO_221_413_C'),('D|SERVO L','tilt_servo_R'),('D|SERVO R','tilt_servo_L'),('D|MOTOR L','motor_L'),('D|PROP L','prop_L'),('D|ESC L','ESC_XRotor40A_L')]:
     print(a,np.round(bb[a],1).tolist(),b,M[b].bounds.round(1).tolist())
 print([m['name'] for m in J['materials'] if 'baseColorFactor' not in m.get('pbrMetallicRoughness',{})][:40], len(J['materials']))

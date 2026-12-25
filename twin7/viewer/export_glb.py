@@ -8,6 +8,36 @@ import bpy
 argv = sys.argv[sys.argv.index('--') + 1:]
 out_glb = argv[0]
 
+import numpy as np
+
+def drop(me):  # 留着顶点色会和材质颜色相乘
+    while me.color_attributes: me.color_attributes.remove(me.color_attributes[0])
+
+def paint(me):
+    """glTF 不带顶点色节点：把用顶点色上色的面按颜色分组，换成普通材质（舵机外壳靠这个才是黑的）。"""
+    slots = [i for i, m in enumerate(me.materials) if m and m.node_tree and any(n.type == 'VERTEX_COLOR' for n in m.node_tree.nodes)]
+    a = me.color_attributes.active_color
+    if not slots or a is None: return drop(me)
+    c = np.empty(len(a.data) * 4, np.float32); a.data.foreach_get('color', c); c = c.reshape(-1, 4)[:, :3]
+    at = np.empty(len(me.polygons), np.int32)
+    if a.domain == 'CORNER': me.polygons.foreach_get('loop_start', at)
+    else:
+        lo = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('loop_start', lo)
+        lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); at = lv[lo]
+    mi = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('material_index', mi)
+    use = np.isin(mi, slots); tone, idx = np.unique(c[at].round(3), axis=0, return_inverse=True); idx = idx.reshape(-1)
+    for k in np.unique(idx[use]):
+        name = 'VC %.3f %.3f %.3f' % tuple(tone[k]); m = bpy.data.materials.get(name)
+        if not m:
+            m = bpy.data.materials.new(name); m.use_nodes = True; b = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+            b.inputs['Base Color'].default_value = (*map(float, tone[k]), 1); b.inputs['Roughness'].default_value = 0.42
+        me.materials.append(m); mi[use & (idx == k)] = len(me.materials) - 1
+    me.polygons.foreach_set('material_index', mi); drop(me)
+
+for me in list(bpy.data.meshes):
+    if me.users and me.color_attributes: paint(me)
+
+
 sc = bpy.context.scene
 sc.frame_set(91)  # 0 deg neutral
 bpy.context.view_layer.update()

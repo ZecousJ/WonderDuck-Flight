@@ -21,7 +21,7 @@ guide={
 '06_horn_plate':('Y','舵盘中心通孔 Ø8.16','原孔位','大面平放','按舵机孔位锁紧'),
 '09_':('Y','护盖通孔修整','原孔位','开口朝上','舵机就位后装'),
 'wago_retainer':('Y','压条厚 4.4，高 3.45','M3 通孔 Ø3.36，孔距 24','外侧平面贴床','从 −Y 锁两颗 M3×12'),
-'03_battery_shelf':('Z','底托 4，侧框 4，上耳双肋，WAGO 中隔筋 1.90，扣边厚 1.95、伸入 0.65','M3 通孔 Ø3.36，沉头 Ø6.4，MTF 插槽净宽 22.1，−X 滑入，2.5 mm 黑色扎带防脱','托面水平，光流卡边、侧托和上耳局部支撑，清空滑槽与螺母窝','先嵌螺母再装架，正面四处沉头与仓内壁齐平'),
+'03_battery_shelf':('Z','底托 4，侧框 4，上耳双肋，WAGO 中隔筋 1.90，扣边厚 1.95、伸入 0.65','M3 通孔 Ø3.36，沉头 Ø6.4，MTF 插槽净宽 22.1，−X 滑入，+Y 侧壁插头缺口宽 11，2.5 mm 黑色扎带防脱','托面水平，光流卡边、侧托和上耳局部支撑，清空滑槽与螺母窝','先嵌螺母再装架，正面四处沉头与仓内壁齐平'),
 '10_battery_cowl':('Z','顶板 3','M3 通孔 Ø3.36','大面贴床','从上锁四颗 M3×12，再装 02'),
 '13_rear_shell':('Z','门板 4，承压横档 5','M3 通孔 Ø3.36','下窄边加裙边，支撑窗顶','从后方拆 M3×16 两颗'),
 'skid_rear':('Y','侧板 5','孔距 27，M3 通孔 Ø3.36','外侧大面贴床','从外侧旋入 M3×35，仓内侧放螺母'),
@@ -73,7 +73,8 @@ def instructions(mass,assembly):
         ('saddle_screws','02 对 01 用 M3×12 圆柱头内六角螺钉','back_bolt0',2),
         ('locks','轮毂用 M3×8 平端顶丝','lock',4),
         ('nuts','DIN 934 M3 螺母，压盖 12、外耳 4、鞍座与桥架 4、轮毂 4',('clamp_nut','ear_nut','back_nut','d_nut'),24),
-        ('ties','2.5 mm 尼龙扎带，带厚 0.8 mm，锁头置于 +X 侧','tie',4)]
+        ('ties','2.5 mm 尼龙扎带，带厚 0.8 mm，锁头置于 +X 侧','tie',4),
+        ('esc','好盈 XRotor 40A 6S OPTO，56 × 25.2 × 12.4 mm，单只 40 g','ESC_XRotor40A_',2)]
     items=[]
     covered=set(mass['parts'])
     for key,spec,prefix,qty in groups:
@@ -312,7 +313,8 @@ def report():
     assert not usb['legacy_objects'] and LEAD in harness['wire_bend_radius_mm']
     assert set(sweep)==set('LR') and not harness['hits'] and not harness['wire_to_wire_hits']
     bends=harness['wire_bend_radius_mm']
-    assert len(bends)==64 and all(r['min_bend_radius_mm']>=r['required_mm'] for r in bends.values())
+    # 60 wires: the OPTO ESC has no BEC, so its two red leads and their two parked tails are gone.
+    assert len(bends)==60 and all(r['min_bend_radius_mm']>=r['required_mm'] for r in bends.values())
     assert FC_PLUG in sweep['R']['fixed'] and RK_PLUG in sweep['L']['fixed']
     for q in sweep.values():
         assert LEAD in q['fixed']

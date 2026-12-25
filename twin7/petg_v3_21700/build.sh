@@ -28,7 +28,7 @@ stage work/guard_L.brep rim
 stage work/knots.npz route &
 leads=$!
 # Temporary meshes are disposable. Only mechanical inputs invalidate the STEP.
-if needs_build "$model" src/assemble.py src/parts.py src/front.py src/rim.py src/dimensions.py src/source.py "${stock[@]}"; then
+if needs_build "$model" src/assemble.py src/parts.py src/front.py src/rim.py src/dimensions.py src/source.py src/modules.py src/boards.json "${stock[@]}"; then
     "$PY" src/assemble.py
 fi
 common=("$model" cad/01_saddle.step cad/11_frame_bridge.step src/dimensions.py src/loadpath.py src/condense.c)
@@ -75,7 +75,7 @@ battery=$!
 wait "$leads"
 stage checks/installation.json installation "$model" src/audit.py &
 install=$!
-stage checks/animation.json scene "$model" src/electrical.py src/motion.py src/animation.py src/motion.html work/knots.npz src/blenddata.py ../petg_v2/WonderDuck-T7-PETG-v2.blend ../../edf-studio/WonderDuck-70.blend
+stage checks/animation.json scene "$model" src/electrical.py src/motion.py src/animation.py src/motion.html work/knots.npz src/blenddata.py src/modules.py src/install_modules.py ../petg_v2/WonderDuck-T7-PETG-v2.blend ../../edf-studio/WonderDuck-70.blend
 stage checks/sweep.json motion checks/animation.json &
 sweep=$!
 stage views/bottom.png render checks/animation.json &

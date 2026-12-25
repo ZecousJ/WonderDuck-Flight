@@ -278,8 +278,10 @@ def bay():
                      box(-100,-93,-13,13,-37,-36))
     for sign in (-1,1):
         rail=box(-100,-75.6,11.05,13.25,-41.35,-36).fuse(
-            box(-82.5 if sign>0 else -94,-75.6,8.7,13.25,-41.35,-38.9))
+            box(FLOW_PLUG[1] if sign>0 else -94,-75.6,8.7,13.25,-41.35,-38.9))
         rail=rail.cut(box(-97,-94,8,14,-39.35,-38.15))
+        # The SH plug enters from +Y after the bare board is home. A 1 mm rail still locates the board.
+        if sign>0:rail=rail.cut(box(*FLOW_PLUG,8,14,-42,-38))
         shelf=shelf.fuse(rail if sign>0 else rail.mirror('XZ'))
     yield 'MTF_strap',box(-96.75,-94.25,-14.15,14.15,-42.25,-38.35).cut(
         box(-97,-94,-13.35,13.35,-41.45,-39.15))

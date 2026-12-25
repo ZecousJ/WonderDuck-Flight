@@ -1,4 +1,5 @@
 """Update mesh data and all existing shape keys in the rigged 5.2 scene."""
+import os
 from blenddata import Scene,D,TMP,struct,np
 from layout import Y,Z,sign
 from dimensions import DX,X,PACK,wing
@@ -143,6 +144,12 @@ def write():
     s=Scene(FILE)
     s.replace(LEAD,lead.home(s).mesh())
     s.save(FILE)
+    # Detailed ESC, battery and UBEC meshes carry several materials, so Blender installs them.
+    import modules,subprocess
+    modules.write_layers(TMP/'modules.npz')
+    subprocess.run([os.environ.get('BLENDER','/Applications/Blender.app/Contents/MacOS/Blender'),'-b',str(FILE),'--factory-startup',
+                    '--python-exit-code','1','-P',str(OUT/'src/install_modules.py'),'--',str(TMP/'modules.npz')],
+                   check=True,stdout=subprocess.DEVNULL)
 
 def verify():
     s=Scene(FILE)
