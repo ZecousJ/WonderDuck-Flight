@@ -1,0 +1,661 @@
+{
+  "protrusion_mm": {
+    "nut_shelf_-1": 1.6,
+    "nut_shelf_1": 1.6,
+    "nut_beam_-1": 2.0,
+    "nut_beam_1": 2.0,
+    "clamp_nut00_L": 2.1,
+    "clamp_nut00_R": 2.1,
+    "clamp_nut01_L": 2.1,
+    "clamp_nut01_R": 2.1,
+    "clamp_nut10_L": 2.1,
+    "clamp_nut10_R": 2.1,
+    "clamp_nut11_L": 2.1,
+    "clamp_nut11_R": 2.1,
+    "clamp_nut20_L": 2.1,
+    "clamp_nut20_R": 2.1,
+    "clamp_nut21_L": 2.1,
+    "clamp_nut21_R": 2.1,
+    "nut_bay_-11_-18": 0.6,
+    "nut_bay_-11_13": 0.6,
+    "nut_bay_11_-18": 0.6,
+    "nut_bay_11_13": 0.6
+  },
+  "entrances": {
+    "02_L": [
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.71
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.71
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.7472
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.51
+      }
+    ],
+    "04_L": [
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.71
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.71
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.6774
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.51
+      }
+    ],
+    "02_R": [
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.71
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.71
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.7472
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.51
+      }
+    ],
+    "04_R": [
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.71
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.71
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.6774
+      },
+      {
+        "chamfer_mm": 0.6,
+        "remaining_mm": 2.51
+      }
+    ]
+  },
+  "motor_fit": {
+    "T7_mount_L0": {
+      "grip_mm": 6.8,
+      "step_length_mm": 10.0,
+      "seat_z_mm": 146.2,
+      "head_diameter_mm": 5.5,
+      "head_height_mm": 3.0,
+      "plate_mm": 4.3,
+      "bearing_area_mm2": 14.6791,
+      "guard_mm": 2.5,
+      "insertion_intersection_mm3": 0,
+      "motor_depth_mm": 3.2
+    },
+    "T7_mount_L1": {
+      "grip_mm": 6.8,
+      "step_length_mm": 10.0,
+      "seat_z_mm": 146.2,
+      "head_diameter_mm": 5.5,
+      "head_height_mm": 3.0,
+      "plate_mm": 4.3,
+      "bearing_area_mm2": 14.6791,
+      "guard_mm": 2.5,
+      "insertion_intersection_mm3": 0,
+      "motor_depth_mm": 3.2
+    },
+    "T7_mount_L2": {
+      "grip_mm": 6.8,
+      "step_length_mm": 10.0,
+      "seat_z_mm": 146.2,
+      "head_diameter_mm": 5.5,
+      "head_height_mm": 3.0,
+      "plate_mm": 4.3,
+      "bearing_area_mm2": 14.6791,
+      "guard_mm": 2.5,
+      "insertion_intersection_mm3": 0,
+      "motor_depth_mm": 3.2
+    },
+    "T7_mount_L3": {
+      "grip_mm": 6.8,
+      "step_length_mm": 10.0,
+      "seat_z_mm": 146.2,
+      "head_diameter_mm": 5.5,
+      "head_height_mm": 3.0,
+      "plate_mm": 4.3,
+      "bearing_area_mm2": 14.6791,
+      "guard_mm": 2.5,
+      "insertion_intersection_mm3": 0,
+      "motor_depth_mm": 3.2
+    },
+    "T7_mount_R0": {
+      "grip_mm": 6.8,
+      "step_length_mm": 10.0,
+      "seat_z_mm": 146.2,
+      "head_diameter_mm": 5.5,
+      "head_height_mm": 3.0,
+      "plate_mm": 4.3,
+      "bearing_area_mm2": 14.6791,
+      "guard_mm": 2.5,
+      "insertion_intersection_mm3": 0,
+      "motor_depth_mm": 3.2
+    },
+    "T7_mount_R1": {
+      "grip_mm": 6.8,
+      "step_length_mm": 10.0,
+      "seat_z_mm": 146.2,
+      "head_diameter_mm": 5.5,
+      "head_height_mm": 3.0,
+      "plate_mm": 4.3,
+      "bearing_area_mm2": 14.6791,
+      "guard_mm": 2.5,
+      "insertion_intersection_mm3": 0,
+      "motor_depth_mm": 3.2
+    },
+    "T7_mount_R2": {
+      "grip_mm": 6.8,
+      "step_length_mm": 10.0,
+      "seat_z_mm": 146.2,
+      "head_diameter_mm": 5.5,
+      "head_height_mm": 3.0,
+      "plate_mm": 4.3,
+      "bearing_area_mm2": 14.6791,
+      "guard_mm": 2.5,
+      "insertion_intersection_mm3": 0,
+      "motor_depth_mm": 3.2
+    },
+    "T7_mount_R3": {
+      "grip_mm": 6.8,
+      "step_length_mm": 10.0,
+      "seat_z_mm": 146.2,
+      "head_diameter_mm": 5.5,
+      "head_height_mm": 3.0,
+      "plate_mm": 4.3,
+      "bearing_area_mm2": 14.6791,
+      "guard_mm": 2.5,
+      "insertion_intersection_mm3": 0,
+      "motor_depth_mm": 3.2
+    }
+  },
+  "hub_fit": {
+    "L_0": {
+      "installed_tail_mm": 0.6,
+      "bare_tail_mm": 1.1,
+      "bare_static_intersection_mm3": 0,
+      "bare_servo_gap_mm": 2.4956
+    },
+    "L_1": {
+      "installed_tail_mm": 0.6,
+      "bare_tail_mm": 1.1,
+      "bare_static_intersection_mm3": 0,
+      "bare_servo_gap_mm": 2.4956
+    },
+    "L_2": {
+      "installed_tail_mm": 0.6,
+      "bare_tail_mm": 1.1,
+      "bare_static_intersection_mm3": 0,
+      "bare_servo_gap_mm": 2.4956
+    },
+    "L_3": {
+      "installed_tail_mm": 0.6,
+      "bare_tail_mm": 1.1,
+      "bare_static_intersection_mm3": 0,
+      "bare_servo_gap_mm": 2.4956
+    },
+    "R_0": {
+      "installed_tail_mm": 0.6,
+      "bare_tail_mm": 1.1,
+      "bare_static_intersection_mm3": 0,
+      "bare_servo_gap_mm": 2.4956
+    },
+    "R_1": {
+      "installed_tail_mm": 0.6,
+      "bare_tail_mm": 1.1,
+      "bare_static_intersection_mm3": 0,
+      "bare_servo_gap_mm": 2.4956
+    },
+    "R_2": {
+      "installed_tail_mm": 0.6,
+      "bare_tail_mm": 1.1,
+      "bare_static_intersection_mm3": 0,
+      "bare_servo_gap_mm": 2.4956
+    },
+    "R_3": {
+      "installed_tail_mm": 0.6,
+      "bare_tail_mm": 1.1,
+      "bare_static_intersection_mm3": 0,
+      "bare_servo_gap_mm": 2.4956
+    }
+  },
+  "nuts": {
+    "nut_rear_shell_-1": {
+      "from_offset_mm": [
+        0,
+        -40,
+        0
+      ],
+      "intersection_mm3": 0
+    },
+    "nut_rear_shell_1": {
+      "from_offset_mm": [
+        0,
+        40,
+        0
+      ],
+      "intersection_mm3": 0
+    },
+    "nut_carrier_L_0": {
+      "from_offset_mm": [
+        0,
+        0,
+        40
+      ],
+      "intersection_mm3": 0,
+      "wall_mm": 2.6,
+      "seat_to_mount_mm": 2.6,
+      "tail_mm": 1.6,
+      "across_flats_mm": 5.8
+    },
+    "nut_carrier_L_1": {
+      "from_offset_mm": [
+        0,
+        0,
+        40
+      ],
+      "intersection_mm3": 0,
+      "wall_mm": 2.6,
+      "seat_to_mount_mm": 2.6,
+      "tail_mm": 1.6,
+      "across_flats_mm": 5.8
+    },
+    "nut_carrier_R_0": {
+      "from_offset_mm": [
+        0,
+        0,
+        40
+      ],
+      "intersection_mm3": 0,
+      "wall_mm": 2.6,
+      "seat_to_mount_mm": 2.6,
+      "tail_mm": 1.6,
+      "across_flats_mm": 5.8
+    },
+    "nut_carrier_R_1": {
+      "from_offset_mm": [
+        0,
+        0,
+        40
+      ],
+      "intersection_mm3": 0,
+      "wall_mm": 2.6,
+      "seat_to_mount_mm": 2.6,
+      "tail_mm": 1.6,
+      "across_flats_mm": 5.8
+    },
+    "nut_bay_-11_-18": {
+      "from_offset_mm": [
+        40,
+        0,
+        0
+      ],
+      "intersection_mm3": 0
+    },
+    "nut_bay_-11_13": {
+      "from_offset_mm": [
+        40,
+        0,
+        0
+      ],
+      "intersection_mm3": 0
+    },
+    "nut_bay_11_-18": {
+      "from_offset_mm": [
+        40,
+        0,
+        0
+      ],
+      "intersection_mm3": 0
+    },
+    "nut_bay_11_13": {
+      "from_offset_mm": [
+        40,
+        0,
+        0
+      ],
+      "intersection_mm3": 0
+    },
+    "nut_battery_cap_L_85": {
+      "from_offset_mm": [
+        0,
+        40,
+        0
+      ],
+      "intersection_mm3": 0,
+      "bottom_open": true
+    },
+    "nut_battery_cap_L_111": {
+      "from_offset_mm": [
+        0,
+        40,
+        0
+      ],
+      "intersection_mm3": 0,
+      "bottom_open": true
+    },
+    "nut_battery_cap_R_85": {
+      "from_offset_mm": [
+        0,
+        -40,
+        0
+      ],
+      "intersection_mm3": 0,
+      "bottom_open": true
+    },
+    "nut_battery_cap_R_111": {
+      "from_offset_mm": [
+        0,
+        -40,
+        0
+      ],
+      "intersection_mm3": 0,
+      "bottom_open": true
+    },
+    "nut_wago_0": {
+      "from_offset_mm": [
+        0,
+        75,
+        0
+      ],
+      "intersection_mm3": 0
+    },
+    "nut_wago_1": {
+      "from_offset_mm": [
+        0,
+        75,
+        0
+      ],
+      "intersection_mm3": 0
+    }
+  },
+  "flow": {
+    "travel_mm": 50,
+    "intersection_mm3": 0,
+    "slot_width_mm": 22.1,
+    "forward_stop_mm3": 25.1232131,
+    "rear_stop_mm3": 7.0487607
+  },
+  "sleeves": {
+    "0": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3,
+      "skins_mm": [
+        3.1,
+        3.1
+      ]
+    },
+    "12": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3,
+      "skins_mm": [
+        3.1,
+        3.1
+      ]
+    },
+    "39": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3,
+      "skins_mm": [
+        3.1,
+        3.1
+      ]
+    },
+    "52": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3,
+      "skins_mm": [
+        3.1,
+        3.1
+      ]
+    },
+    "63": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25
+    },
+    "75": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3
+    },
+    "84": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3
+    },
+    "94": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25
+    },
+    "110": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3
+    },
+    "126": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25
+    },
+    "153": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3
+    },
+    "-12": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3,
+      "skins_mm": [
+        3.1,
+        3.1
+      ]
+    },
+    "-39": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3,
+      "skins_mm": [
+        3.1,
+        3.1
+      ]
+    },
+    "-52": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3,
+      "skins_mm": [
+        3.1,
+        3.1
+      ]
+    },
+    "-63": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25
+    },
+    "-75": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3
+    },
+    "-84": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3
+    },
+    "-94": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25
+    },
+    "-110": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3
+    },
+    "-126": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25
+    },
+    "-153": {
+      "width_mm": 10.3,
+      "floor_z_mm": 54.25,
+      "height_mm": 10.3
+    }
+  },
+  "central": {
+    "min_edge_mm": 0.7764601227799943,
+    "sleeve_neighbours_mm": {
+      "03_battery_shelf": 3.049999999999997,
+      "07_controller_lower": 1.0270442674499947,
+      "10_battery_cowl": 9.649999999999999
+    }
+  },
+  "clamps": {
+    "cap0_L": {
+      "wing_gaps_mm": [
+        0.6,
+        0.6
+      ],
+      "tube_gap_mm": 0.0
+    },
+    "cap1_L": {
+      "wing_gaps_mm": [
+        0.6,
+        0.6
+      ],
+      "tube_gap_mm": 0.0
+    },
+    "cap2_L": {
+      "wing_gaps_mm": [
+        0.6,
+        0.6
+      ],
+      "tube_gap_mm": 0.0
+    },
+    "cap0_R": {
+      "wing_gaps_mm": [
+        0.6,
+        0.6
+      ],
+      "tube_gap_mm": 0.0
+    },
+    "cap1_R": {
+      "wing_gaps_mm": [
+        0.6,
+        0.6
+      ],
+      "tube_gap_mm": 0.0
+    },
+    "cap2_R": {
+      "wing_gaps_mm": [
+        0.6,
+        0.6
+      ],
+      "tube_gap_mm": 0.0
+    }
+  },
+  "stop_pitch_mm": 328.4,
+  "outboard": {
+    "L": {
+      "bolts": [
+        {
+          "length_mm": 18.0,
+          "engagement_mm": 3.5,
+          "tail_mm": 1.1
+        },
+        {
+          "length_mm": 18.0,
+          "engagement_mm": 3.5,
+          "tail_mm": 1.1
+        }
+      ],
+      "flange_inboard_mm": 205.0,
+      "bearing_install_mm3": 0,
+      "ear_drop_35_mm3": 0,
+      "pin_install_mm3": 0,
+      "inward_gap_mm": 0.3,
+      "inward_block_mm3": {
+        "0.5": 0.8304533,
+        "2": 4.7252304
+      },
+      "outward_block_mm3": {
+        "0.5": 13.1145157,
+        "2": 54.4513405,
+        "5": 102.5176296
+      },
+      "lip_bore_mm": 6.5,
+      "relief_mm": 8.2,
+      "shaft_radial_mm": 1.25,
+      "inner_ring_reference": "https://nmbtc.com/parts/lf-940zz/",
+      "inner_ring_reference_od_mm": 5.2,
+      "inner_ring_face_radial_mm": 1.5,
+      "inner_ring_min_distance_mm": 1.36473,
+      "inner_ring_limit_od_mm": 6.0,
+      "relief_depth_mm": 1.2
+    },
+    "R": {
+      "bolts": [
+        {
+          "length_mm": 18.0,
+          "engagement_mm": 3.5,
+          "tail_mm": 1.1
+        },
+        {
+          "length_mm": 18.0,
+          "engagement_mm": 3.5,
+          "tail_mm": 1.1
+        }
+      ],
+      "flange_inboard_mm": 205.0,
+      "bearing_install_mm3": 0,
+      "ear_drop_35_mm3": 0,
+      "pin_install_mm3": 0,
+      "inward_gap_mm": 0.3,
+      "inward_block_mm3": {
+        "0.5": 0.8304533,
+        "2": 4.7252304
+      },
+      "outward_block_mm3": {
+        "0.5": 13.1145157,
+        "2": 54.4513405,
+        "5": 102.5176296
+      },
+      "lip_bore_mm": 6.5,
+      "relief_mm": 8.2,
+      "shaft_radial_mm": 1.25,
+      "inner_ring_reference": "https://nmbtc.com/parts/lf-940zz/",
+      "inner_ring_reference_od_mm": 5.2,
+      "inner_ring_face_radial_mm": 1.5,
+      "inner_ring_min_distance_mm": 1.36473,
+      "inner_ring_limit_od_mm": 6.0,
+      "relief_depth_mm": 1.2
+    }
+  }
+}

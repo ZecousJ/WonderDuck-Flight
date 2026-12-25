@@ -1,0 +1,987 @@
+{
+  "usb_c": {
+    "nut_fc_rotation_intersection_mm3": {
+      "-5": 0.059545221203170934,
+      "5": 0.05954522120291796
+    },
+    "cy_width_height_mm": [
+      12.6,
+      6.6
+    ],
+    "fc_face_mm": [
+      -70.33796608448029,
+      -13.400000520050526,
+      71.87000289559364
+    ],
+    "host_face_mm": [
+      -16.75707622792592,
+      22.825046442449093,
+      141.99204750953874
+    ],
+    "insertion_axis": "+X",
+    "travel_mm": 10.0,
+    "plug_extent_mm": [
+      13.599999248981476,
+      10.400000028312206,
+      6.200000643730164
+    ],
+    "lead_diameter_mm": 3.0,
+    "length_mm": 195.94265302550374,
+    "window_clearances_mm": {
+      "07_controller_lower": {
+        "plug_sweep": 1.807545651274081,
+        "cy_12p6x6p6_sweep": 0.47000495791436947,
+        "lead_exit_sweep": 8.232814560861613,
+        "installed_lead": 5.2014519261628145
+      },
+      "08_controller_lid": {
+        "plug_sweep": 5.200000014156104,
+        "cy_12p6x6p6_sweep": 4.100000493973494,
+        "lead_exit_sweep": 1.4320630738183717,
+        "installed_lead": 1.432063073818377
+      }
+    },
+    "nearest": {
+      "plug_sweep": {
+        "gap_mm": 0.005044043064117432,
+        "nearest": "USB-C • tongue"
+      },
+      "exit_sweep": {
+        "gap_mm": 1.4320630738183717,
+        "nearest": "08_controller_lid"
+      },
+      "host": {
+        "gap_mm": 0.11315629202741333,
+        "nearest": "OEM 856"
+      },
+      "lead": {
+        "gap_mm": 0.5375946961661405,
+        "nearest": "p_head_roll_06"
+      }
+    },
+    "legacy_objects": [],
+    "method": "HOME meshes. Continuous convex sweeps of external elbow and first 40 lead segments. Socket tongues are mating surfaces. Full cable checked against installed obstacles.",
+    "min_bend_radius_mm": 17.586608348983447
+  },
+  "lid_seating_hits": {},
+  "lid_lift_step_mm": 0.25,
+  "fc_supply_gap_mm": 0.659917669012556,
+  "rear_driver_gap_mm": {
+    "battP → qInP": 0.47907190185428733,
+    "battG → qInG": 1.4242472584739503
+  },
+  "hits": {},
+  "seat_contacts": {
+    "bal0 → XH0": [
+      "XH • balance",
+      "battery_6S1P_21700",
+      "silver jacket"
+    ],
+    "bal1 → XH1": [
+      "XH • balance",
+      "battery_6S1P_21700",
+      "silver jacket"
+    ],
+    "bal2 → XH2": [
+      "XH • balance",
+      "battery_6S1P_21700",
+      "silver jacket"
+    ],
+    "bal3 → XH3": [
+      "XH • balance",
+      "battery_6S1P_21700",
+      "silver jacket"
+    ],
+    "bal4 → XH4": [
+      "XH • balance",
+      "battery_6S1P_21700",
+      "silver jacket"
+    ],
+    "bal5 → XH5": [
+      "XH • balance",
+      "battery_6S1P_21700",
+      "silver jacket"
+    ],
+    "bal6 → XH6": [
+      "XH • balance",
+      "battery_6S1P_21700",
+      "silver jacket"
+    ],
+    "battG → qInG": [
+      "battery_6S1P_21700",
+      "silver jacket"
+    ],
+    "battP → qInP": [
+      "battery_6S1P_21700",
+      "hazard stripe",
+      "silver jacket"
+    ],
+    "becinG → gA2": [
+      "UBEC_Hobbywing_5A_body"
+    ],
+    "becinP → pv3": [
+      "UBEC_Hobbywing_5A_body"
+    ],
+    "becoutG → busG": [
+      "2P • housing",
+      "UBEC_Hobbywing_5A_body",
+      "cage • mouth.001"
+    ],
+    "becoutP → busV": [
+      "2P • housing",
+      "UBEC_Hobbywing_5A_body",
+      "cage • mouth"
+    ],
+    "ENIG • mounting land.001": [
+      "07_controller_lower"
+    ],
+    "ENIG • mounting land.003": [
+      "07_controller_lower"
+    ],
+    "ENIG • mounting land.005": [
+      "07_controller_lower"
+    ],
+    "ENIG • mounting land.007": [
+      "07_controller_lower"
+    ],
+    "ENIG • mounting land.009": [
+      "07_controller_lower"
+    ],
+    "ENIG • mounting land.011": [
+      "07_controller_lower"
+    ],
+    "ENIG • mounting land.013": [
+      "07_controller_lower"
+    ],
+    "ENIG • mounting land.015": [
+      "07_controller_lower"
+    ],
+    "fcG → gB2": [
+      "VBAT • S1–S4 • plug"
+    ],
+    "fcV → pv2": [
+      "VBAT • S1–S4 • plug"
+    ],
+    "flowG → OF0": [
+      "UART2 • plug"
+    ],
+    "flowR → OF3": [
+      "UART2 • plug"
+    ],
+    "flowT → OF2": [
+      "UART2 • plug"
+    ],
+    "flowV → OF1": [
+      "UART2 • plug"
+    ],
+    "USB-C to USB-C • round": [
+      "USB-C • MicoAir405v2 90°",
+      "USB-C • RK3566 Host 90°"
+    ],
+    "Labc0 → Labcin0": [
+      "Hardware"
+    ],
+    "Labc1 → Labcin1": [
+      "Hardware"
+    ],
+    "Labc2 → Labcin2": [
+      "Hardware"
+    ],
+    "LbG → LescG": [
+      "Hardware"
+    ],
+    "LbP → LescP": [
+      "Hardware"
+    ],
+    "LescB → Ljr2": [
+      "Hardware"
+    ],
+    "LescNC → Ljr1": [
+      "Hardware"
+    ],
+    "LescW → Ljr0": [
+      "Hardware"
+    ],
+    "LescY → Lpark": [
+      "Hardware"
+    ],
+    "mx0 → split0": [
+      "MX1.25 • plug",
+      "Y • overmold"
+    ],
+    "mx1 → split1": [
+      "MX1.25 • plug",
+      "Y • overmold"
+    ],
+    "mx2 → split2": [
+      "MX1.25 • plug",
+      "Y • overmold"
+    ],
+    "qOutG → distG": [
+      "3-way • boot"
+    ],
+    "qOutP → distP": [
+      "3-way • boot"
+    ],
+    "Rabc0 → Rabcin0": [
+      "Hardware.001"
+    ],
+    "Rabc1 → Rabcin1": [
+      "Hardware.001"
+    ],
+    "Rabc2 → Rabcin2": [
+      "Hardware.001"
+    ],
+    "s1 → Ljr20": [
+      "VBAT • S1–S4 • plug"
+    ],
+    "s2 → Rjr20": [
+      "VBAT • S1–S4 • plug"
+    ],
+    "servo_L0": [
+      "Y • overmold"
+    ],
+    "servo_L1": [
+      "Y • overmold"
+    ],
+    "servo_L2": [
+      "Y • overmold"
+    ],
+    "servo_R0": [
+      "Y • overmold"
+    ],
+    "servo_R1": [
+      "Y • overmold"
+    ],
+    "servo_R2": [
+      "Y • overmold"
+    ],
+    "TTL_G → busTTL_G": [
+      "DuPont 3P",
+      "UART4 • plug"
+    ],
+    "TTL_R → busTTL_T": [
+      "DuPont 3P",
+      "UART4 • plug"
+    ],
+    "TTL_T → busTTL_R": [
+      "DuPont 3P",
+      "UART4 • plug"
+    ]
+  },
+  "wire_to_wire_hits": [],
+  "wire_count": 64,
+  "wire_pair_count": 2016,
+  "wire_bend_radius_mm": {
+    "bal0 → XH0": {
+      "wire_radius_mm": 0.44,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 14.37672129103494,
+      "center_mm": [
+        -117.3296,
+        -25.0036,
+        22.0014
+      ],
+      "samples": 62
+    },
+    "bal1 → XH1": {
+      "wire_radius_mm": 0.44,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 17.08483680143659,
+      "center_mm": [
+        -136.2678,
+        -26.997,
+        22.0015
+      ],
+      "samples": 61
+    },
+    "bal2 → XH2": {
+      "wire_radius_mm": 0.44,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 21.007857204938034,
+      "center_mm": [
+        -117.3299,
+        -21.8022,
+        22.0015
+      ],
+      "samples": 61
+    },
+    "bal3 → XH3": {
+      "wire_radius_mm": 0.44,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 26.71592509745632,
+      "center_mm": [
+        -136.2717,
+        -21.9985,
+        22.0015
+      ],
+      "samples": 61
+    },
+    "bal4 → XH4": {
+      "wire_radius_mm": 0.44,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 33.998470036383374,
+      "center_mm": [
+        -117.3329,
+        -18.6008,
+        22.0015
+      ],
+      "samples": 60
+    },
+    "bal5 → XH5": {
+      "wire_radius_mm": 0.44,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 36.88754733983396,
+      "center_mm": [
+        -126.634,
+        -17.0,
+        22.4496
+      ],
+      "samples": 60
+    },
+    "bal6 → XH6": {
+      "wire_radius_mm": 0.44,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 33.99958727279975,
+      "center_mm": [
+        -117.3329,
+        -15.3992,
+        22.0015
+      ],
+      "samples": 60
+    },
+    "battG → qInG": {
+      "wire_radius_mm": 2.1,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.824873593244142,
+      "center_mm": [
+        -151.8935,
+        55.9951,
+        -1.9958
+      ],
+      "samples": 235
+    },
+    "battP → qInP": {
+      "wire_radius_mm": 2.1,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.27257795172127,
+      "center_mm": [
+        -151.8921,
+        63.9963,
+        -1.9943
+      ],
+      "samples": 275
+    },
+    "becinG → gA2": {
+      "wire_radius_mm": 0.48,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 6.02239690534029,
+      "center_mm": [
+        -91.7956,
+        -87.8189,
+        -6.3407
+      ],
+      "samples": 731
+    },
+    "becinP → pv3": {
+      "wire_radius_mm": 0.48,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 5.685038064591765,
+      "center_mm": [
+        -118.7498,
+        -79.9766,
+        17.8203
+      ],
+      "samples": 592
+    },
+    "becoutG → busG": {
+      "wire_radius_mm": 0.58,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.219676320082055,
+      "center_mm": [
+        -56.9204,
+        36.9923,
+        80.3662
+      ],
+      "samples": 483
+    },
+    "becoutP → busV": {
+      "wire_radius_mm": 0.58,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.031528412788433,
+      "center_mm": [
+        -51.824,
+        35.3835,
+        79.9143
+      ],
+      "samples": 511
+    },
+    "distLVG → gA1": {
+      "wire_radius_mm": 0.48,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.234909256637593,
+      "center_mm": [
+        -93.5545,
+        70.2499,
+        4.666
+      ],
+      "samples": 827
+    },
+    "distLVP → pv1": {
+      "wire_radius_mm": 0.48,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.23185226510596,
+      "center_mm": [
+        -93.5542,
+        70.2499,
+        0.6657
+      ],
+      "samples": 715
+    },
+    "fcG → gB2": {
+      "wire_radius_mm": 0.48,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.384400755182786,
+      "center_mm": [
+        -66.4239,
+        -32.589,
+        87.1327
+      ],
+      "samples": 551
+    },
+    "fcV → pv2": {
+      "wire_radius_mm": 0.48,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.402232511378335,
+      "center_mm": [
+        -65.3416,
+        -30.82,
+        88.7072
+      ],
+      "samples": 463
+    },
+    "flowG → OF0": {
+      "wire_radius_mm": 0.36,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.452364115556731,
+      "center_mm": [
+        -36.5441,
+        -14.9099,
+        82.5882
+      ],
+      "samples": 1005
+    },
+    "flowR → OF3": {
+      "wire_radius_mm": 0.36,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.450194772336675,
+      "center_mm": [
+        -46.1881,
+        -11.0728,
+        85.781
+      ],
+      "samples": 1035
+    },
+    "flowT → OF2": {
+      "wire_radius_mm": 0.36,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.462041925057364,
+      "center_mm": [
+        -36.7075,
+        -12.459,
+        82.5403
+      ],
+      "samples": 1024
+    },
+    "flowV → OF1": {
+      "wire_radius_mm": 0.36,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.4695272539607664,
+      "center_mm": [
+        -37.9537,
+        -13.8058,
+        84.0446
+      ],
+      "samples": 1013
+    },
+    "gA3 → gB1": {
+      "wire_radius_mm": 0.48,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.007382357615644,
+      "center_mm": [
+        -99.4802,
+        -82.5186,
+        -8.2
+      ],
+      "samples": 104
+    },
+    "gB3 → gC1": {
+      "wire_radius_mm": 0.48,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 5.940530520539406,
+      "center_mm": [
+        -117.9885,
+        -79.0366,
+        -6.9782
+      ],
+      "samples": 184
+    },
+    "USB-C to USB-C • round": {
+      "wire_radius_mm": 1.5,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 17.586608348983447,
+      "center_mm": [
+        -82.5368,
+        -13.3999,
+        77.8291
+      ],
+      "samples": 801
+    },
+    "Labc0 → Labcin0": {
+      "wire_radius_mm": 1.59,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 10.775560223087554,
+      "center_mm": [
+        -81.1511,
+        154.0495,
+        75.9694
+      ],
+      "samples": 241
+    },
+    "Labc1 → Labcin1": {
+      "wire_radius_mm": 1.59,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.838860958669978,
+      "center_mm": [
+        -63.735,
+        186.3514,
+        51.0356
+      ],
+      "samples": 241
+    },
+    "Labc2 → Labcin2": {
+      "wire_radius_mm": 1.59,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.763165121596355,
+      "center_mm": [
+        -66.0017,
+        155.2697,
+        72.1635
+      ],
+      "samples": 241
+    },
+    "LaG → LHVG": {
+      "wire_radius_mm": 1.85,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.2980055958472,
+      "center_mm": [
+        -71.9818,
+        60.2143,
+        3.3416
+      ],
+      "samples": 568
+    },
+    "LaP → LHVP": {
+      "wire_radius_mm": 1.85,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.292646137218114,
+      "center_mm": [
+        -72.1877,
+        64.9817,
+        3.0452
+      ],
+      "samples": 602
+    },
+    "LbG → LescG": {
+      "wire_radius_mm": 1.98,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.137287802631288,
+      "center_mm": [
+        -51.003,
+        88.1668,
+        49.4937
+      ],
+      "samples": 450
+    },
+    "LbP → LescP": {
+      "wire_radius_mm": 1.98,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.228971718502933,
+      "center_mm": [
+        -59.0029,
+        88.1672,
+        49.4938
+      ],
+      "samples": 490
+    },
+    "LescB → Ljr2": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.139806453097014,
+      "center_mm": [
+        -42.165,
+        88.168,
+        49.4871
+      ],
+      "samples": 345
+    },
+    "LescNC → Ljr1": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.124951183385363,
+      "center_mm": [
+        -43.5843,
+        88.1672,
+        49.4867
+      ],
+      "samples": 363
+    },
+    "LescW → Ljr0": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.1336879539685665,
+      "center_mm": [
+        -45.0027,
+        88.1679,
+        49.4864
+      ],
+      "samples": 368
+    },
+    "LescY → Lpark": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 5.095331246500696,
+      "center_mm": [
+        -40.742,
+        88.1676,
+        49.4891
+      ],
+      "samples": 356
+    },
+    "Ljr22 → gC2": {
+      "wire_radius_mm": 0.48,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.6575358965217735,
+      "center_mm": [
+        -17.8507,
+        40.3441,
+        74.4496
+      ],
+      "samples": 887
+    },
+    "mx0 → split0": {
+      "wire_radius_mm": 0.42,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.676040904913408,
+      "center_mm": [
+        -67.7407,
+        7.3036,
+        86.1758
+      ],
+      "samples": 108
+    },
+    "mx1 → split1": {
+      "wire_radius_mm": 0.42,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.405253047738457,
+      "center_mm": [
+        -74.7111,
+        11.7074,
+        85.807
+      ],
+      "samples": 108
+    },
+    "mx2 → split2": {
+      "wire_radius_mm": 0.42,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.184586480325798,
+      "center_mm": [
+        -70.3605,
+        9.0318,
+        85.4984
+      ],
+      "samples": 99
+    },
+    "qOutG → distG": {
+      "wire_radius_mm": 2.1,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 17.212974444484427,
+      "center_mm": [
+        -113.47,
+        56.0,
+        -1.75
+      ],
+      "samples": 31
+    },
+    "qOutP → distP": {
+      "wire_radius_mm": 2.1,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 17.212974444484427,
+      "center_mm": [
+        -113.47,
+        64.0,
+        -1.75
+      ],
+      "samples": 31
+    },
+    "Rabc0 → Rabcin0": {
+      "wire_radius_mm": 1.59,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 10.775560223087554,
+      "center_mm": [
+        -81.1511,
+        -154.0495,
+        75.9694
+      ],
+      "samples": 241
+    },
+    "Rabc1 → Rabcin1": {
+      "wire_radius_mm": 1.59,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.838860958669978,
+      "center_mm": [
+        -63.735,
+        -186.3514,
+        51.0356
+      ],
+      "samples": 241
+    },
+    "Rabc2 → Rabcin2": {
+      "wire_radius_mm": 1.59,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.763165121596355,
+      "center_mm": [
+        -66.0017,
+        -155.2697,
+        72.1635
+      ],
+      "samples": 241
+    },
+    "RaG → RHVG": {
+      "wire_radius_mm": 1.85,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.516476878387486,
+      "center_mm": [
+        -86.1782,
+        -53.1311,
+        81.1797
+      ],
+      "samples": 931
+    },
+    "RaP → RHVP": {
+      "wire_radius_mm": 1.85,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.48001721492899,
+      "center_mm": [
+        -99.6771,
+        -69.6225,
+        87.8912
+      ],
+      "samples": 966
+    },
+    "RbG → RescG": {
+      "wire_radius_mm": 1.98,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.137287802631288,
+      "center_mm": [
+        -51.003,
+        -88.1668,
+        49.4937
+      ],
+      "samples": 450
+    },
+    "RbP → RescP": {
+      "wire_radius_mm": 1.98,
+      "required_mm": 8.0,
+      "min_bend_radius_mm": 8.228971718502933,
+      "center_mm": [
+        -59.0029,
+        -88.1672,
+        49.4938
+      ],
+      "samples": 490
+    },
+    "RescB → Rjr2": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.139806453097014,
+      "center_mm": [
+        -42.165,
+        -88.168,
+        49.4871
+      ],
+      "samples": 345
+    },
+    "RescNC → Rjr1": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.124951183385363,
+      "center_mm": [
+        -43.5843,
+        -88.1672,
+        49.4867
+      ],
+      "samples": 363
+    },
+    "RescW → Rjr0": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.1336879539685665,
+      "center_mm": [
+        -45.0027,
+        -88.1679,
+        49.4864
+      ],
+      "samples": 368
+    },
+    "RescY → Rpark": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 5.095331246500696,
+      "center_mm": [
+        -40.742,
+        -88.1676,
+        49.4891
+      ],
+      "samples": 356
+    },
+    "Rjr22 → gC3": {
+      "wire_radius_mm": 0.48,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.664664153529341,
+      "center_mm": [
+        -17.8501,
+        -40.3439,
+        74.4496
+      ],
+      "samples": 586
+    },
+    "s1 → Ljr20": {
+      "wire_radius_mm": 0.4,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.690997713600306,
+      "center_mm": [
+        -17.5331,
+        40.2878,
+        79.5398
+      ],
+      "samples": 284
+    },
+    "s2 → Rjr20": {
+      "wire_radius_mm": 0.4,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.922145009498563,
+      "center_mm": [
+        -17.5331,
+        -40.2884,
+        79.5398
+      ],
+      "samples": 176
+    },
+    "servo_L0": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 6.522761325280383,
+      "center_mm": [
+        -110.0629,
+        69.9164,
+        67.9604
+      ],
+      "samples": 418
+    },
+    "servo_L1": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 6.761090342081507,
+      "center_mm": [
+        -110.0066,
+        69.9916,
+        69.9959
+      ],
+      "samples": 417
+    },
+    "servo_L2": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 7.040637559804505,
+      "center_mm": [
+        -109.949,
+        70.0632,
+        72.0318
+      ],
+      "samples": 417
+    },
+    "servo_R0": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 6.985621565279679,
+      "center_mm": [
+        -110.0668,
+        -69.9148,
+        67.9603
+      ],
+      "samples": 451
+    },
+    "servo_R1": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 7.236052992262097,
+      "center_mm": [
+        -110.0347,
+        -69.957,
+        69.9795
+      ],
+      "samples": 450
+    },
+    "servo_R2": {
+      "wire_radius_mm": 0.46,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 7.494911790680996,
+      "center_mm": [
+        -110.0118,
+        -69.9857,
+        71.993
+      ],
+      "samples": 450
+    },
+    "TTL_G → busTTL_G": {
+      "wire_radius_mm": 0.35,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.473020314727039,
+      "center_mm": [
+        -36.8672,
+        -20.9421,
+        83.3703
+      ],
+      "samples": 196
+    },
+    "TTL_R → busTTL_T": {
+      "wire_radius_mm": 0.35,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.479835638074907,
+      "center_mm": [
+        -72.477,
+        16.3634,
+        89.4998
+      ],
+      "samples": 185
+    },
+    "TTL_T → busTTL_R": {
+      "wire_radius_mm": 0.35,
+      "required_mm": 4.0,
+      "min_bend_radius_mm": 4.481336237872552,
+      "center_mm": [
+        -72.4484,
+        13.8692,
+        89.4904
+      ],
+      "samples": 181
+    }
+  },
+  "min_bend_radius_mm": 4.007382357615644,
+  "min_bend_radius_by_class_mm": {
+    "thin": 4.007382357615644,
+    "power": 8.137287802631288
+  },
+  "method": "Installed Blender meshes, FCL all wire pairs including caps. Only mating connector contacts within 3 mm of a wire end are seated. Circumradii of consecutive ring centers."
+}

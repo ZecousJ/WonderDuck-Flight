@@ -1,0 +1,35 @@
+{
+  "bearing_stations_abs_y": {
+    "L": {
+      "inner_mm": 162.9,
+      "outer_mm": 207.0,
+      "span_mm": 44.1
+    },
+    "R": {
+      "inner_mm": 162.9,
+      "outer_mm": 207.0,
+      "span_mm": 44.1
+    }
+  },
+  "arm_tube_mm": {
+    "section": [
+      10,
+      10,
+      1.5
+    ],
+    "length": 328,
+    "center_x": -89.5,
+    "center_z": 59.25
+  },
+  "prop_center_z_mm": 178.45,
+  "motor_mount_z_mm": 153.0,
+  "clamp_stations_mm": [
+    63.0,
+    94.0,
+    126.0
+  ],
+  "lock_y_mm": [
+    184.5,
+    194.5
+  ]
+}

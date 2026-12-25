@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WonderDuck T7 6S1P 21700 双 7 寸 · 整机交互接线图</title>
+<style>
+* { box-sizing: border-box }
+:root { --ink:#132d3c; --muted:#50667a; --line:#dce5eb; --accent:#006e69; --pale:#e6f5f3 }
+body { margin:0; font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; color:var(--ink); background:#f0f4f6 }
+main { max-width:1720px; margin:auto; padding:22px clamp(12px,2.1vw,38px) 30px }
+h1,h2,h3,p,figure { margin:0 }
+h1 { font-size:clamp(23px,2.4vw,33px); letter-spacing:-.03em; line-height:1.28 }
+h2 { font-size:19px }
+small,.fine { font-size:12px; color:var(--muted) }
+h3,.kicker { font-size:12px; color:var(--muted); letter-spacing:.05em; font-weight:650 }
+.kicker { color:var(--accent); letter-spacing:.12em; margin-bottom:3px }
+button,select { font:inherit; border:1px solid var(--line); border-radius:8px; padding:7px 12px; color:inherit; background:#fff; cursor:pointer }
+button:hover,select:hover { border-color:#92b9b9; color:#005651 }
+button:focus-visible,select:focus-visible,a:focus-visible,[tabindex]:focus-visible { outline:3px solid #078998; outline-offset:2px }
+button.active { background:var(--ink); border-color:var(--ink); color:white }
+a { color:var(--accent); text-underline-offset:3px }
+.row { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.spread { justify-content:space-between }
+header { margin-bottom:16px }
+.segment { display:flex; padding:4px; background:#dee8eb; border-radius:10px; gap:2px }
+.segment button { border:0; font-weight:600; background:transparent }
+.segment button.active { color:white; background:var(--accent) }
+.notice,.warn { color:#803419; background:#fff4e5; border:1px solid #f4d4ae; border-radius:10px; padding:11px 15px; font-size:13px }
+.notice strong { margin-right:9px }
+.sheet { margin-top:14px; background:#fff; border:1px solid #d8e2e8; border-radius:16px; box-shadow:0 2px 5px #24445d05; overflow:hidden }
+.bar { padding:15px 18px 7px; font-size:13px }
+#filterBar { gap:5px }
+.viewport { overflow:auto; scrollbar-color:#b5c6d0 transparent }
+#wiringSvg { width:100%; min-width:1190px; display:block }
+.node-card,.wire-group,.wire-row { cursor:pointer }
+.node-card:hover>rect:first-child,.node-card:focus>rect:first-child { stroke-width:3 }
+.node-card:hover { filter:drop-shadow(0 2px 4px #0d374228) }
+.wire-group:hover path { stroke-width:4.5 }
+.dimmed { opacity:.15 }
+.active-row { background:#e8f6f5 }
+#inspector { margin:0 16px 15px; padding:12px 16px; background:#f2f7f8; border-radius:9px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:13px }
+#inspector p { color:var(--muted); flex:1 1 415px }
+#inspLinks { gap:5px }
+#inspLinks button,.jump { color:var(--accent); font-size:12px; font-weight:600; padding:5px 9px }
+#quick { padding:18px 20px; display:grid; grid-template-columns:minmax(240px,.8fr) minmax(425px,1.25fr); gap:24px; align-items:center }
+#quick h2 { margin:6px 0 }
+#quick p { color:var(--muted); font-size:13px }
+#quick .row { margin-top:11px }
+.pin-list { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin:12px 0 }
+.pin-list div { padding:7px; border-radius:7px; background:#edf2f6; text-align:center; font-size:12px }
+.pin-list div:nth-child(1) { color:white; background:#233748 }
+.pin-list div:nth-child(2) { color:#98231e; background:#ffe6df }
+.pin-list div:nth-child(3),.pin-list div:nth-child(4) { color:#026152; background:#d8f0eb }
+.pin-list b { display:block; font:700 14px/1.6 Menlo,Consolas,monospace }
+table { width:100%; border-collapse:collapse; text-align:left; font-size:13px; min-width:920px }
+caption { text-align:left; padding:10px 20px 15px; color:var(--muted) }
+td,th { vertical-align:top; padding:11px 15px; border-top:1px solid var(--line) }
+th { font-size:12px; font-weight:600; color:#405669; background:#f3f7f8 }
+td:first-child { font-weight:650; color:#03665d; white-space:nowrap }
+td:nth-child(2) { width:21% }
+td:nth-child(3) { width:26% }
+.wire-row:hover { background:#f0f8f8 }
+footer { margin-top:16px; font-size:12px; color:var(--muted) }
+dialog { padding:0; color:var(--ink); border:0; border-radius:18px; width:min(565px,100%); max-width:calc(100% - 24px); max-height:calc(100dvh - 24px); margin:12px 12px 12px auto; box-shadow:0 12px 64px #10273838; overscroll-behavior:contain }
+dialog::backdrop { background:#0b233959; backdrop-filter:blur(1px) }
+body:has(dialog[open]) { overflow:hidden }
+#dpHead { position:sticky; top:0; z-index:2; display:flex; gap:12px; align-items:start; justify-content:space-between; border-bottom:1px solid var(--line); background:white; padding:17px 21px 14px }
+#dpTitle { line-height:1.4; margin-top:4px; font-size:21px }
+#dpClose { font-size:23px; line-height:23px; padding:4px 9px; background:#f3f6f8 }
+#dpContent { padding:16px 21px 22px; font-size:13px }
+#dpContent h3 { margin:19px 0 7px }
+#dpContent h3:first-child { margin-top:0 }
+#dpContent p { margin:8px 0 10px }
+#dpContent .warn { margin:14px 0 0 }
+.figure { position:relative; width:100%; overflow:hidden; background:#fff; border-radius:10px; border:1px solid var(--line) }
+.figure svg { width:100%; height:auto; display:block }
+.figure a { position:absolute; bottom:7px; right:7px; color:white; background:#182e40d9; text-decoration:none; border-radius:5px; padding:3px 8px; font-size:11px }
+figcaption { margin-top:7px; color:var(--muted); font-size:12px }
+.keys { display:flex; gap:5px 12px; flex-wrap:wrap; margin-top:8px }
+.keys span { display:inline-flex; align-items:center; gap:5px; font-size:12px }
+.keys b { border-radius:50%; color:white; background:var(--accent); width:19px; height:19px; line-height:19px; text-align:center; font-size:11px }
+.gallery { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px }
+dl { margin:0; display:grid; grid-template-columns:minmax(70px,24%) 1fr; font-size:13px }
+dt,dd { margin:0; padding:7px 0; border-bottom:1px solid #e6ecee }
+dt { color:var(--muted); padding-right:8px }
+dd { overflow-wrap:anywhere; min-width:0 }
+.links { display:grid; gap:6px }
+.links button { display:grid; grid-template-columns:38px 1fr; text-align:left; color:#274553; padding:9px 10px; font-size:13px }
+.links b { color:var(--accent); font-family:Menlo,Consolas,monospace }
+.refs { margin-top:16px; display:flex; flex-wrap:wrap; gap:6px 13px; font-size:12px }
+@media(max-width:820px) {
+  main { padding-top:15px }
+  header,.row { gap:8px }
+  h1 { margin-bottom:5px }
+  .segment { flex:1 1 auto }
+  .segment button { flex:1 1 auto; font-size:13px; padding:8px 6px }
+  #quick { grid-template-columns:1fr; padding:14px; gap:13px }
+  .bar { padding:12px 12px 7px }
+  .bar button { font-size:12px; padding:7px 8px }
+  #inspector { margin:0 12px 12px; gap:6px }
+  select { max-width:100% }
+  #dpHead,#dpContent { padding:14px }
+  #dpTitle { font-size:18px }
+  .pin-list div { font-size:11px; padding:6px 1px }
+}
+@media(print) { main { padding:0 } header,.bar,.segment,footer,#inspector,.figure a,#quick button { display:none } #wiringSvg,table { min-width:0 } .sheet { break-inside:avoid } .dimmed { opacity:1 } }
+</style>
+</head>
+<body>
+<main>
+<header class="row spread">
+  <div><div class="kicker">WONDERDUCK　/　T7 PETG v3　/　6S1P 21700 双 7 寸外转子</div><h1>Twin-7 飞行背包 · 整机交互接线图</h1></div>
+  <div class="segment" role="group" aria-label="供电配置">
+    <button data-stage="bench">零推进台架</button>
+    <button data-stage="load">XT60 一分三 · 实飞全接入</button>
+  </div>
+</header>
+<div id="stageNote" class="notice" aria-live="polite"></div>
+<section class="sheet">
+  <div class="bar row spread">
+    <div class="row" id="filterBar">
+      <button class="filter-btn active" data-layer="all">全部连线</button>
+      <button class="filter-btn" data-layer="power6s">6S 动力</button>
+      <button class="filter-btn" data-layer="power74">7.4 V 供电</button>
+      <button class="filter-btn" data-layer="signal">通信与联锁</button>
+      <button class="filter-btn" data-layer="safety">防误接</button>
+    </div>
+    <div class="row">
+      <select id="parts" aria-label="按部件查实物图"></select>
+      <button id="btnExportSvg">导出 SVG</button>
+      <button id="btnExportPng">导出 2× PNG</button>
+    </div>
+  </div>
+  <div class="viewport" id="graphic">
+    <svg id="wiringSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1540 856" role="group" aria-label="整机接线图，点击或用回车键查看各部件和线路"></svg>
+  </div>
+  <div id="inspector" aria-live="polite">
+    <strong id="inspTitle"></strong><p id="inspDesc"></p><div id="inspLinks" class="row"></div>
+  </div>
+</section>
+<section class="sheet" id="quick">
+  <div id="quickPhoto"></div>
+  <div>
+    <div class="kicker">MICOAIR405V2　/　W8 + W11</div>
+    <h2>白箭头朝上，找右上方的 8P 座（实装后位于右下）</h2>
+    <p>对照官方引脚图，右上 8P 座<strong>从最右侧往左</strong>依次为 GND、VBAT、PWM1、PWM2。线色以成品线实测通断为准，不凭线色盲插。</p>
+    <div id="quickPins"></div>
+    <p>主分电采用 <strong>XT60 一分三并联线（12 AWG）</strong>：两路 XT60 直插左右好盈 XRotor 40A 6S OPTO（无 BEC，免退红针），第三路经压接端子进 <code>−Y</code> 四格 WAGO 卡座供飞控 VBAT 与 UBEC 输入。两路 JR 信号地接 WAGO 负 C2/C3。桌面台架阶段务必断开两路电调 XT60 并拆桨。</p>
+    <div class="row"><button class="jump" data-open="fl_fc">全部飞控接口 ↗</button><button class="jump" data-open="fl_wago">WAGO 221 四格逐孔分配 ↗</button><a class="fine" href="images/wiring/micoair-ports.png" target="_blank" rel="noopener">查看完整官方引脚原图 ↗</a></div>
+  </div>
+</section>
+<section class="sheet">
+  <div class="bar row spread"><h2>线束对照表</h2><small id="tableStage"></small></div>
+  <div class="viewport"><table>
+    <caption>选择一行高亮对应线路，再点击部件名查看接口和实物位置。左右均按机身方向（+Y 左 / −Y 右）。</caption>
+    <thead><tr><th>线号</th><th>连接部件</th><th>接口与线束</th><th>接线及核对要点</th></tr></thead>
+    <tbody id="wireBody"></tbody>
+  </table></div>
+</section>
+<footer class="row spread"><span>断开原机 2S 电池、背包 6S 电池和所有 USB 后再改线。板上的同色线和同形插座不保证针序相同。</span><span><a href="组装图文教程.md">T7 组装图文教程</a>　<a href="../twin7/petg_v3_21700/README.md">技术与力学验收</a>　<a href="../twin7/petg_v3_21700/checks/bom_delta.json">BOM 审计</a>　<a href="../twin7/viewer/index.html">3D 装配视图</a></span></footer>
+</main>
+<dialog id="detailBackdrop" aria-labelledby="dpTitle">
+  <div id="dpHead"><div><div class="kicker" id="dpBadge"></div><h2 id="dpTitle"></h2></div>
+    <button id="dpClose" aria-label="关闭详情" autofocus>×</button></div>
+  <article id="dpContent"></article>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const svg = $('wiringSvg');
+const panel = $('detailBackdrop');
+const params = new URLSearchParams(location.search);
+let load = params.get('stage') === 'load';
+let layer = 'all';
+const stageTitle = () => load ? 'XT60 一分三 · 实飞全接入' : 'XT60 一分三 · 零推进台架';
+const sources = {
+  oem:['幻尔 WonderDuck','https://www.hiwonder.com/pages/wonderduck'],
+  fc:['微空接口原图','https://micoair.com/wp-content/uploads/2024/01/MicoAir405v2_Ports.png'],
+  manual:['微空飞控手册','https://micoair.com/zh/docs/flight-controller/micoair405v2/micoair405v2-flight-controller-manual'],
+  flow:['微空 MTF-02P 手册','https://micoair.com/en/docs/sensors/sensors/mtf-02-02p-sensors'],
+  bus:['幻尔 BusLinker 接口','https://wiki.hiwonder.com/projects/BusLinker/en/latest/docs/1_BusLinker_V3.0_Servo_Debugging_Board_User_Manual.html'],
+  hx:['幻尔 HX-08LCM','https://www.hiwonder.com/products/hx-08lcm'],
+  motor:['iFlight XING2 2809 1250KV 手册','https://www.rotorama.com/assets/docs/fe8d9ed02e294bf6f112c69108714583/47424-1/iflight-xing2-2809-1250kv-manual-en.pdf'],
+  esc:['好盈 XRotor 40A 6S OPTO','https://www.hobbywing.com/'],
+  eve:['EVE 50PL 21700 规格','https://www.evemall.eu/power-battery/eu-warehouse/21700-50pl'],
+  xt60:['AMASS XT60H-F/M 规格','https://www.china-amass.com/biao/283.html'],
+  ubec:['好盈 UBEC 5A','https://www.hobbywing.com/products/ubec-5a93'],
+  jump:['好盈跳帽图','https://oss.hobbywing.com/pdf/pdfcn/UBEC5Acn.pdf'],
+  sh:['JST SH 规格','https://www.jst-mfg.com/product/pdf/eng/eSH.pdf'],
+  wago:['WAGO 221-413','https://www.wago.com/us/wire-splicing-connectors/compact-splicing-connector/p/221-413'],
+  ferrule:['WAGO 端头使用说明','https://www.wago.com/global/industries/building-technology/electrical-installers/helpful-tips/ferrules'],
+  rx:['RadioMaster RP2','https://radiomasterrc.com/products/rp2-expresslrs-2-4ghz-nano-receiver'],
+  alarm:['平衡口电压报警器参考','https://www.permonystore.com/products/1s-8s-battery-monitor-low-voltage-alarm-buzzer-lipo-baterai-test-2in1/']
+};
+const pinOrder = [
+  ['GND','电源地 · WAGO B2'],['VBAT','6S 正极 · WAGO +2'],['PWM1','S1 · 左 40A'],['PWM2','S2 · 右 40A'],
+  ['PWM3','空 · 绝缘'],['PWM4','空 · 绝缘'],['RX5','空 · 绝缘'],['Curr','电流采样 · 空']
+];
+const pins = '<div class="pin-list">'+pinOrder.map(([name,role])=>`<div><b>${name}</b>${role}</div>`).join('')+'</div>';
+const serialPins = `<h3>白箭头朝上 · 正面四针插座与背面 USB-C 位置</h3>
+  <dl>
+    <dt>背面尾部 USB-C</dt><dd>主通信口 · 直连 RK3566 USB 3.0 Host（196 mm 双 90° 圆线，Ø3.0 mm，VBUS 5 V 断开隔离；07 后窗让位 1.81 mm）</dd>
+    <dt>底边中间 →</dt><dd>I²C（留空备用）· 本版不启用</dd>
+    <dt>左边下座 ↑</dt><dd>UART2 · RX2 · TX2 · 5 V · GND（接无胶滑槽 MTF-02P）</dd>
+    <dt>左边上座 ↑</dt><dd>UART4 · RX4 · TX4 · 5 V（退针绝缘）· GND（接 BusLinker ⑤）</dd>
+    <dt>右边下座 ↑</dt><dd>UART1 · GND · 5 V · TX1 · RX1（预留 ELRS RP2 独立联锁）</dd>
+  </dl>`;
+
+const photos = {
+  fc:['wiring/micoair-ports.png',1078,1676,[55,195,970,845],'微空 MicoAir405v2 官方引脚图（正面 · 白箭头朝上）。右上 8P 从右向左依次为 GND、VBAT、PWM1、PWM2。',[]],
+  fcBack:['wiring/micoair-ports.png',1078,1676,[55,1025,970,620],'微空官方引脚图（背面）。USB-C 朝向机尾 −X；右侧 DJI O3 为 9 V 供电口，切勿误插下视光流。',[]],
+  battery:['step10_battery_shell_swap.png',1600,1000,[0,0,1600,1000],'6S1P 21700（2×3 排列，推荐 EVE 50PL 5000mAh 25C，XT60 + XH 7P，总重 ≤ 465 g）装入与后抽 90 mm 换电视图。',[]],
+  split:['wiring/xt60-split.jpg',800,800,[0,0,800,800],'XT60 一分三并联主分电线（12 AWG）：主插接 6S1P 21700，两路 XT60 接左右 XRotor 40A，第三路压接冷压端子进 −Y 四格 WAGO。',[]],
+  xt60:['wiring/xt60h.jpg',1200,701,[0,0,1200,701],'AMASS XT60H 护套插头官方图。台架零推进联调阶段务必断开左右电调两路 XT60 并做好绝缘防护。',[]],
+  wago:['step02b_wago_holder.png',1600,1000,[0,0,1600,1000],'03 电池仓 −Y 侧专用四格 WAGO 221-413 卡座（上排 + / C，下排 B / A）与 wago_retainer 防脱压条（2×M3×12，12 根扳手免拆直翻）。',[]],
+  reuse:['wiring/221-413.jpg',1328,904,[0,0,1328,904],'WAGO 221-413 官方图（低流支路专用，0.14–4 mm²，剥线 11 mm，细尾线先接续至 22–24 AWG）。',[
+    [425,376,247,106,'独立扳手'],[827,622,1038,801,'每孔一根 ≥0.14 mm² 导线']
+  ]],
+  esc:['step03w_wiring_esc_power.png',1600,1000,[0,0,1600,1000],'好盈 XRotor 40A 6S OPTO ×2（无 BEC、56×25.2×12.4 mm、40 g、400 Hz PWM、3.5 mm 母头）与 XT60 一分三接线图。',[]],
+  motor:['step07_motor_guard_prop.png',1600,1000,[0,0,1600,1000],'iFlight XING2 2809 1250KV + Gemfan Flash 7040 三叶对转桨 + Guard-L/R 三肋短弧护桨（8×DIN 912 M3×10 直装，桨尖间隙 6.6 mm）。',[]],
+  phase:['step07w_wiring_motor_phase.png',1600,1000,[0,0,1600,1000],'2809 水平内出线经 05_shoe 双扎带梳槽与 83 / 88 / 93 mm 自由弧段接 XRotor 40A，±90° 倾转 181 姿态零碰桨。',[]],
+  rx:['wiring/rp2.jpg',1000,1000,[0,0,1000,1000],'RadioMaster RP2 2.4 GHz ELRS 接收机参考图（预留 UART1，实飞前须绑定 CH5 独立联锁与 500 ms 失控停桨）。',[]],
+  flow:['wiring/mtf-02p.webp',1278,733,[138,0,1002,733],'微空 MTF-02P 下视光流测距（03 底面 22.10 mm 无胶滑槽 + 1 根 2.5 mm 黑扎带后挡，全机零胶水）。',[
+    [532,259,287,156,'ToF 窗口'],[626,425,383,551,'光流镜头'],[847,195,1023,278,'SH1.0-4P 朝 +Y']
+  ]],
+  orientation:['wiring/mtf-orientation.webp',1083,832,[0,0,1083,832],'微空官方朝向参考（从光学面仰视）。+X 机头朝上时，SH1.0-4P 插座在机身左侧（+Y）。',[]],
+  ubec:['wiring/ubec.jpg',980,649,[0,0,980,649],'好盈 UBEC 5A 2–8S（+Y 侧托双黑扎带固定）· 认准 Input 与 Output 丝印，跳帽短接靠电容两针即 7.4 V。',[
+    [783,512,921,378,'6S 输入（进 WAGO +3 / A2）'],[754,543,639,602,'7.4 V 跳帽（靠近电容两针）'],[229,143,395,87,'带磁环 7.4 V 输出（接 BusLinker 蓝 2P）']
+  ]],
+  bus:['wiring/buslinker.webp',624,477,[0,0,624,477],'幻尔 BusLinker V3.0 官方接口图：③ 1.25T 舵机口，④ TTL 模式跳线，⑤ RX/TX/GND 串口，⑦ 蓝色 7.4 V 电源端子。',[]],
+  tilt:['wiring/hx-08lcm.jpg',640,640,[0,39,640,590],'幻尔 HX-08LCM 内缩倾转舵机 · 装机前逐只单独设 ID（左 21 / 右 22）并回中，拆外侧黑色副舵盘后再锁 09 护罩。',[
+    [139,87,235,82,'输出花键'],[517,171,583,206,'配套主舵盘'],[478,553,514,463,'三芯总线']
+  ]],
+  oemBat:['wiring/oem-battery.png',687,440,[0,0,687,440],'原机 2S 电池支架位置 · 本版保留肩壳 6 颗出厂螺钉不拆，仅复用原后部 3 颗 ST3×12。',[
+    [384,164,565,86,'原机 2S 电池仓']
+  ]],
+  alarm:['wiring/alarm.jpg',723,722,[0,0,723,722],'平衡口电压报警器参考图 · 负极对齐电池黑线端，勿混插原机 2S 与背包 6S。',[
+    [350,114,480,62,'平衡口排针'],[331,262,107,321,'电压显示'],[365,547,507,614,'低压阈值键']
+  ]],
+  oemBoard:['wiring/rk3566.png',1070,563,[0,0,1070,563],'幻尔 RK3566（Radxa Zero 3W）主控板 · 使用独立 USB 3.0 Host Type-C 口直连背包飞控。',[
+    [514,211,769,95,'核心板'],[375,124,159,64,'USB 3.0 Host Type-C']
+  ]],
+  oemPort:['wiring/wonderduck.jpg',500,500,[55,0,384,298],'WonderDuck 头部示意 · 真机扩展板无 4-Pin I²C，统一采用 196 mm 双 90° 超软 USB-C 圆线（VBUS 5 V 断开隔离）。',[
+    [276,139,375,165,'头壳内 RK3566 USB-C Host 口'],[219,214,116,227,'过颈超软圆线走向']
+  ]],
+  oemImu:['wiring/wonderduck.jpg',500,500,[61,134,372,258],'原机躯干示意 · 内部 IMU 保留原厂连接，飞行控制采用背包飞控 BMI088。',[
+    [280,257,373,187,'躯干总成']
+  ]],
+  oemAudio:['wiring/wonderduck.jpg',500,500,[74,0,316,202],'原机头部感知 · 保留前向摄像头、音频及前向 ToF 原厂连接；背包定高依赖底面 MTF-02P。',[
+    [213,36,112,26,'前向测距'],[217,103,332,74,'前向摄像头']
+  ]],
+  pad:['wiring/pad.jpg',640,640,[0,92,640,466],'无线手柄参考 · 桌面联调使用网页上位机，实飞授权须依赖独立 ELRS RP2 CH5 开关。',[
+    [319,454,447,469,'USB 接收器'],[390,244,480,142,'摇杆']
+  ]],
+  legL:['wiring/wonderduck.jpg',500,500,[54,226,415,274],'原机左腿（机身 +Y，画面右侧）· 5 路原厂总线舵机 ID 20–24。',[[366,354,425,287,'左腿'],[321,445,409,465,'左脚']]],
+  legR:['wiring/wonderduck.jpg',500,500,[54,226,415,274],'原机右腿（机身 −Y，画面左侧）· 5 路原厂总线舵机 ID 10–14。',[[172,328,94,288,'右腿'],[194,437,101,444,'右脚']]],
+  neck:['wiring/wonderduck.jpg',500,500,[55,0,384,298],'原机颈头与嘴部 · 颈部加装左右独立前耳（4×DIN 912 M2×8），跨框 USB-C 圆线沿颈部左侧留足松量。',[[219,214,116,227,'颈部'],[276,139,361,183,'头部与嘴部']]]
+};
+function photo(key) {
+  const [file,iw,ih,[x,y,w,h],caption,marks] = photos[key];
+  const s = 500/w;
+  const src = 'images/'+file;
+  const labels = marks.map(([px,py,nx,ny],i)=>`
+    <g transform="translate(${(nx-x)*s} ${(ny-y)*s})">
+      <path d="M0 0 L${(px-nx)*s} ${(py-ny)*s}" stroke="white" stroke-width="4"/>
+      <path d="M0 0 L${(px-nx)*s} ${(py-ny)*s}" stroke="#006e69" stroke-width="2"/>
+      <circle cx="${(px-nx)*s}" cy="${(py-ny)*s}" r="4.3" fill="#006e69" stroke="white" stroke-width="2"/>
+      <circle r="14" fill="#006e69" stroke="white" stroke-width="2"/>
+      <text y="5" text-anchor="middle" font-size="15" font-weight="700" fill="white">${i+1}</text>
+    </g>`).join('');
+  return `<figure><div class="figure">
+    <svg viewBox="0 0 500 ${h*s}" role="img" aria-label="${caption}">
+      <image x="${-x*s}" y="${-y*s}" width="${iw*s}" height="${ih*s}" href="${src}"/>${labels}
+    </svg><a href="${src}" target="_blank" rel="noopener">原图 ↗</a>
+  </div>${marks.length?'<div class="keys">'+marks.map((m,i)=>'<span><b>'+(i+1)+'</b>'+m[4]+'</span>').join('')+'</div>':''}
+  <figcaption>${caption}</figcaption></figure>`;
+}
+
+const sections = {
+  oem:['原机 2S', '#1f5688', '#eaf2fa'],
+  comm:['跨框通信', '#12605d', '#e6f5f2'],
+  power:['6S 21700 供电', '#a33422', '#fff0e8'],
+  motor:['40A 电调与 7 寸电机', '#80460c', '#fff6dd'],
+  servo:['内缩倾转系统', '#744912', '#fff3d8'],
+  radio:['遥控联锁', '#a1274e', '#fcedf2']
+};
+function modules() {
+  const m = {};
+  function part(id,group,title,images,summary,specs,warning,refs) {
+    m[id] = {group,title,images:images.split(' '),summary,specs,warning,refs:refs.split(' ')};
+  }
+  part('oem_bat','oem','原机 2S 电池','oemBat',
+    '原机 2S 电池独立供 RK3566 与 15 路原机舵机，保留原厂线束；本版不拆肩壳 6 颗出厂螺钉。',
+    [['电压','2S，标称 7.4 V'],['电源边界','与背包 6S 系统仅经 VBUS 断开的 USB-C 共地与数据相连']],
+    '原机 2S 7.4 V 与背包 UBEC 7.4 V 分属独立电源域，严禁并联。','oem');
+  part('oem_bb','oem','平衡口电压报警器','alarm',
+    '监测对应电池单节电压，按串数独立使用。',
+    [['原机 2S','3 芯平衡口'],['背包 6S','7 芯 XH 平衡口（经 13 后壳 −Y 上窗引出）']],
+    '按负极黑线对齐，不要把 2S 和 6S 接到同一报警器。','alarm');
+  part('oem_sbc','oem','RK3566 主控与扩展板','oemBoard',
+    '上位机运行 50 Hz 状态估计与双足/飞行策略；背包飞控独立采集 BMI088、MTF-02P 并输出 PWM。',
+    [['飞控链路','USB-C CDC · /dev/ttyACM*（--transport usb）'],['原机 ToF/音频','/dev/i2c-3（独立隔离）'],['原机舵机','/dev/ttyS3 · 1 Mbps · 15 路'],['上位机网页','端口 8095']],
+    '避免原机服务与飞行进程并发抢占 /dev/ttyS3；跨框 USB-C 线必须断开 5 V VBUS。','oem');
+  part('oem_j1j2','comm','RK3566 USB-C 跨框通信','oemPort oemBoard fcBack',
+    '真机扩展板无 4-Pin I²C。采用 196 mm 双 90° 超软硅胶圆线 Type-C 数据线，外径 3.0 mm（VBUS 5 V 物理断开隔离），直连 RK3566 USB 3.0 Host Type-C ↔ 飞控背面 USB-C。',
+    [['原机端','RK3566 USB 3.0 Host Type-C（头端弯头出线朝下，非供电/OTG口）'],['飞控端','MicoAir405v2 背面 USB-C（弯头出线朝上；07 侧向让位 1.81 mm）'],['信号与隔离','通 D+ / D− / GND / CC，VBUS 5 V 保持开路防互灌'],['头部软限位','HOME 下转头 ±120° 与歪头 ±17° 可同时到位；头俯仰上限 27.5°，此时歪头 ±17° 限转头 ±51.3°']],
+    '必须先锁紧 08 顶盖再插飞控背面弯头；严禁两路 5 V 经 USB-C 互灌！','oem fc');
+  part('oem_imu','oem','原机躯干 IMU','oemImu',
+    '原机躯干惯性传感器，保留原厂接线；飞行姿态估计使用背包飞控板载 BMI088。',
+    [['总线','/dev/i2c-5 · 0x50'],['背包优先','--no-trunk-imu']],
+    '安装 11 背架和 01 鞍座时不要压迫原机躯干线束。','oem');
+  part('oem_audio','oem','头部音视频与前向测距','oemAudio',
+    '保留头部前向摄像头、音频及前向 ToF 原厂接线；背包高度估计依赖机底 MTF-02P。',
+    [['信号','原机排线、I²C、USB'],['安装','头部正面，随头部转动']],
+    '跨框 USB-C 圆线沿颈部左侧走线，避开前向镜头与活动舵机齿。','oem');
+  part('oem_pad','oem','手柄及 USB 接收器','pad',
+    '桌面联调与步态测试用；实飞油门解锁与紧急停桨必须依赖独立 ELRS RP2 CH5 联锁。',
+    [['设备','/dev/input/js0'],['供电','原机 USB 5 V']],
+    '核对手柄摇杆回中与急停按键时务必保持双电调 XT60 断开且拆桨。','oem');
+  for(const isLeft of [true,false]) {
+    const p = isLeft?'l':'r';
+    const side = isLeft?'左':'右';
+    const spin = isLeft?'CCW':'CW';
+    const ySign = isLeft?'+Y':'−Y';
+    const stlSide = isLeft?'_R':'_L';
+    const signal = isLeft?'PWM1 · S1 · PB0':'PWM2 · S2 · PB1';
+    const servoId = isLeft?'21':'22';
+    part('oem_leg_'+p,'oem',side+'腿总线舵机 × 5',isLeft?'legL':'legR',
+      '原机串行舵机链。机体左右以鸭子面朝前为准（+Y 左 / −Y 右）。',
+      [['总线 ID',isLeft?'20–24':'10–14'],['总线','/dev/ttyS3 · 1 Mbps'],['髋部安全角','三轴同步相对 HOME ±6.2° 内净距 ≥ 0.6 mm']],
+      '确认各关节位置反馈正常，活动时不刮擦电池仓防撞架。','oem');
+    part('fl_esc_'+p,'motor',side+'电调 · 好盈 XRotor 40A OPTO','esc xt60',
+      '实购好盈 XRotor 40A 6S 多轴单电调（OPTO 无 BEC，长线版带 3.5 mm 香蕉母头，56×25.2×12.4 mm，40 g）。',
+      [['油门',signal+' · 400 Hz PWM（白线信号 + 黑线接 WAGO 负 C）'],['OPTO 无 BEC','无 5 V 红线，无需退针绝缘'],['供电',load?'XT60 一分三对应支路（悬停 ~15.8 A / 满载 ~30.4 A）':'台架零推进：XT60 断开并绝缘包覆'],['机臂固定','56 mm 跨 04 双绑带（48 mm 孔距），侧向垫 1 mm 软硅胶防晃']],
+      '装机前在独立拆桨台架核对 1000–2000 µs 油门行程；桌面联调必须断开 XT60。','esc xt60 fc');
+    part('fl_edf_'+p,'motor',side+'电机 · XING2 2809 + 7040 '+spin,'motor phase',
+      'iFlight XING2 2809 1250KV 无刷电机 + Gemfan Flash 7040 三叶对转桨 + Guard 护桨弧（桨尖间隙 6.6 mm）。',
+      [['电机直装','4×DIN 912 M3×10 沿 +Z 直入 05 沉孔（伸入 3.20 mm，无需垫片）'],['三相线','水平内出线经 05 柱侧双扎带（锁头朝 +X）+ 83/88/93 mm 自由弧'],['全倾转净空','181 姿态零碰桨：自由段距桨面 40.66 mm，贴柱段 15.38 mm'],['旋向',spin+'（零倾角吸风朝上、排风向下，联调先拆桨）']],
+      '拧紧电机 M3×10 前务必肉眼确认螺尾不顶电机绕组！调相前必须彻底断电停桨。','motor');
+    part('fl_srv_'+p,'servo',side+'倾转 · HX-08LCM · ID '+servoId,'tilt',
+      '内缩中置倾转舵机，位于 '+ySign+' 侧机臂内侧，通过 Ø4 钢法兰与 Ø4×60 D 轴驱动 05 电机座。',
+      [['总线 ID','ID '+servoId+'（独立于原机 /dev/ttyS3）'],['镜像印件',ySign+' 侧实装 04b'+stlSide+' / 06'+stlSide+' / 09'+stlSide+'（内缩镜像）'],['电源','UBEC 7.4 V 经 BusLinker ③ 1.25T 一分二 + 300 mm 延长线'],['护罩','先拆背面黑色 Ø13 副舵盘，插紧 3P 线由后槽出线后再锁 09']],
+      '逐只单独设置 ID 并回中；切勿与原机腿部同号舵机跨接！','hx bus');
+  }
+  part('oem_head','oem','颈、头及嘴部舵机 × 5','neck',
+    '4 路颈头关节（ID 30–33）+ 1 路嘴部（ID 34）。颈部静止支架两侧加装 neck_ear_L/R（统一 4×DIN 912 M2×8）。',
+    [['颈头','ID 30–33'],['嘴部','ID 34'],['总线','/dev/ttyS3 · 1 Mbps']],
+    '颈前耳已验证 123 姿态零碰撞；遵循头部固件软限位保护控制仓与跨框圆线。','oem');
+  part('fl_bat','power','6S1P 21700 电池（EVE 50PL）','battery',
+    '市售 2×3 排列 6S1P 21700 成品包（推荐无极耳 EVE 50PL 5000mAh 25C 或 EVE 40PL），兼容仓 48×80×70 mm，支持后抽 90 mm 换电。',
+    [['电压与主插','标称 22.2 V（满电 25.2 V），原厂 XT60 母头 + XH 7P 平衡头'],['质量上限','连包覆与引线实称 ≤ 465 g（实机四壁配 40A 电调总重约 2.445 kg）'],['出线窗口','XT60 穿 13 后壳 +Y 上窗，XH 7P 穿 −Y 上窗']],
+    '优先选用 70 A 级无极耳电芯；余隙用可拆绝缘垫消除窜动，只装外观完好电池。','eve xt60');
+  part('fl_spark','power','XT60 主插（防反接）','xt60',
+    '6S1P 21700 电池 XT60 主插直接对接一分三并联线，整机悬停总流 ~31.5 A、台架满油门 ~60.7 A。',
+    [['主插规格','AMASS XT60（持续 30–60 A 级，防反接）'],['换电顺序','停桨断电 → 拔 XT60 与平衡头 → 卸 13 后壳 2×M3×16 → 后抽 90 mm']],
+    '禁止带电热插拔或剪焊电池主线；台架联调前确认双电调 XT60 已断开。','xt60');
+  part('fl_split','power','XT60 一分三并联线（12 AWG）','split xt60',
+    '12 AWG 一分三主分电线：主口接 6S1P 21700，两路 XT60 直插左右 XRotor 40A，第三路压接冷压端子进 WAGO 低流分电。',
+    [['支路 1','XT60 → 左 XRotor 40A（台架断开绝缘）'],['支路 2','XT60 → 右 XRotor 40A（台架断开绝缘）'],['支路 3','压接冷压端子 → −Y 四格 WAGO（正 +1 / 负 A1）']],
+    '两路电调 XT60 绕过压盖螺钉从 +Y 侧进分线器，接头收纳在侧框内不挡后抽换电。','xt60');
+  part('fl_fc','comm','MicoAir405v2 飞控','fc fcBack',
+    '装在控制仓 −Y 侧，正面朝 +Z，背面 USB-C 朝 −X 后窗（07 侧向已让位 1.81 mm），此时正面白色箭头指向 −Y 机身右侧。',
+    [['供电（右下 8P）','最下端 GND → WAGO B2，上邻 VBAT → WAGO +2'],['电调信号','8P 的 PWM1 → 左 40A 白线，PWM2 → 右 40A 白线'],['串口','UART2 接 MTF-02P，UART4 接 BusLinker，UART1 预留 RP2'],['上位机','背面 USB-C（196 mm 双 90° 圆线，VBUS 5 V 断开，/dev/ttyACM*）']],
+    '背面 9 V DJI 口严禁接光流或接收机！先锁 08 顶盖再插背面 USB-C 弯头。','fc manual sh');
+  part('fl_wago','power','−Y 四格 WAGO 221-413 卡座','wago reuse',
+    '03 电池仓 −Y 侧集成专用四格卡座 + wago_retainer 压条（2×M3×12），不拆压条即可自由翻起全部 12 根扳手。',
+    [['排布（从 −Y 看）','上排左 + / 右 C，下排左 B / 右 A'],['负极跳线','2 根 22 AWG 细绞线：A3→B1（外绕）、B3→C1（中隙转上排）'],['线规与剥线','每孔一芯 ≥ 0.14 mm²，剥线 11 mm；SH 细线先接续至 22–24 AWG']],
+    '单只三孔内部互通，严禁正负混接！电调粗动力线绝不接入低流 WAGO。','wago ferrule sh');
+  part('fl_crsf','radio','预留独立联锁 · ELRS RP2','rx',
+    '桌面零推进联调不依赖遥控器；启用飞行固件与接通推进动力前必须配对独立 ELRS 遥控联锁。',
+    [['接口','飞控 UART1（5 V / GND / TX1→RX / RX1←TX）'],['协议与授权','CRSF 420 kbps · CH5 授权（<1100 或失联 >500 ms 强制停桨）']],
+    '网页急停依赖 Wi-Fi 与上位机，不能替代独立硬件遥控联锁。','rx fc');
+  part('fl_of','comm','下视光流测距 · MTF-02P','flow orientation',
+    '光学面朝 −Z（地面），SH1.0-4P 口朝 +Y（机身左侧）。滑入 03 底面 22.10 mm 滑槽至前挡，用 1 根 2.5 mm 黑扎带围合后缘防脱（全机免胶）。',
+    [['接口','飞控正面 UART2 4P（5 V / GND / TX2→RX / RX2←TX）'],['协议','Micolink · 115200 bps（MicoAssistant 核对）'],['视场','向下 42° 视场实测零遮挡，有效测距/光流高度 ≥ 80 mm']],
+    '严禁误插飞控背面 9 V DJI 口！在零推进状态向前 +X、向左 +Y 平移验轴。','flow fc');
+  part('fl_ubec','servo','好盈 UBEC 5A（+Y 侧托）','ubec',
+    '绑定于 03 电池仓 +Y 侧托（17 mm 边沿 Z，X = −108 / −82 mm 双黑扎带固定），换电常驻不拆。',
+    [['输入','WAGO 正 +3 / 负 A2（经 10 顶盖上方分层横跨）'],['输出','带磁环 7.4 V 输出 → BusLinker ⑦ 蓝色 2P'],['7.4 V 跳帽','断电短接靠近电容的两针，接入前万用表独立实测 +7.4 V']],
+    '先独立验电确认极性与 7.4 V 后断电再接 BusLinker；严禁 6S 直通蓝 2P！','ubec jump hx');
+  part('fl_bus','servo','幻尔 BusLinker V3.0','bus',
+    '位于控制仓 +Y 侧：④ 跳线帽设 TTL，⑤ 三针与飞控 UART4 交叉并共地，⑦ 蓝色 2P 单独输入 UBEC 7.4 V。',
+    [['③ 舵机口','1.25T 三针 → MX1.25-3P 一分二（左 21 / 右 22）'],['④ 模式','跳线帽插上方两针（TTL 模式）'],['⑤ 串口','RX ← TX4，TX → RX4，GND ↔ GND（5 V 退针绝缘）'],['⑦ 供电','蓝 2P 仅接 UBEC 实测 +7.4 V 与 GND']],
+    'UART4 的 5 V 必须退针绝缘！严禁 USB、DC 圆口与 7.4 V 蓝 2P 同时混供。','bus fc');
+  return m;
+}
+
+function connections() {
+  const list = {};
+  function wire(id,parts,title,interfaces,note,layers) {
+    list[id] = {id,parts:parts.split(' '),title,interfaces,note,layers};
+  }
+  wire('W1','oem_bat oem_sbc oem_bb','原机 2S 供电与报警','原厂主插 / 3 芯平衡口','原机独立 2S 供电；报警器负极对齐黑线，不与背包 6S 混用。','power74');
+  wire('W2','oem_sbc oem_imu oem_audio oem_pad','主控与原机外设','原厂 I²C / USB / 排线','保留躯干 IMU (0x50)、前向摄像头/ToF 与手柄接收器原厂连接。','signal');
+  wire('W3','oem_sbc oem_leg_l oem_leg_r oem_head','原机 15 路总线舵机','原厂三芯 · /dev/ttyS3 · 1 Mbps','左右腿各 5、颈头 4、嘴部 1；与背包倾转舵机完全分属两条总线。','power74 signal');
+  wire('W4','oem_j1j2 fl_fc','RK3566 USB-C ↔ 飞控 USB-C','196 mm 双 90° 超软圆线（VBUS 隔离）','通 D+ / D− / GND / CC，VBUS 5 V 物理断开防互灌；/dev/ttyACM* · Protocol v3 50 Hz + DFU。','signal safety');
+  wire('W5','fl_bat fl_spark fl_split','6S1P 21700 → XT60 一分三','AMASS XT60 主插（12 AWG）','推荐 EVE 50PL 5000mAh 25C（≤ 465 g）；XT60 经 13 后壳 +Y 上窗出线。','power6s safety');
+  wire('W6','fl_split fl_esc_l fl_esc_r','两路 XT60 → 双 XRotor 40A',
+    load?'XT60 × 2 · 实飞直插左右 40A 电调':'两路 XT60 断开并绝缘包覆（台架零推进）',
+    '悬停单路仅 ~15.8 A（满油门 ~30.4 A），绕过压盖螺钉从 +Y 侧进分线器。','power6s safety');
+  wire('W7','fl_split fl_wago','支路 3 → −Y 四格 WAGO','冷压端子 → WAGO 正 +1 / 负 A1','负极经 2 根 22 AWG 跳线串通 A3→B1、B3→C1，全部 12 根扳手免拆直翻。','power6s safety');
+  wire('W8','fl_wago fl_fc','WAGO 低流分电 → 飞控 8P','正 +2 / 负 B2 ↔ 右下 SH1.0-8P','SH 细线先可靠接续至 22–24 AWG 再入 WAGO；按丝印逐芯测通断。','power6s safety');
+  wire('W9','fl_wago fl_ubec','WAGO 低流分电 → UBEC 输入','正 +3 / 负 A2 ↔ UBEC Input','沿 10 顶盖上方分层横跨至 +Y 侧托 UBEC 5A，避免挡换电通道。','power6s');
+  wire('W10','fl_esc_l fl_edf_l fl_esc_r fl_edf_r','40A 电调 → 2809 电机三相','3.5 mm 香蕉头 · 83/88/93 mm 自由弧','贴 05 柱侧双扎带（锁头朝 +X），±90° 全倾转零碰桨；联调先拆桨。','power6s');
+  wire('W11','fl_fc fl_wago fl_esc_l fl_esc_r','飞控 → 双 40A OPTO 油门','SH1.0-8P → 两路 2 芯 JR（400 Hz）','PWM1 接左白线、PWM2 接右白线；两路黑地接 WAGO 负 C2/C3；OPTO 无 BEC 红线免退针。','signal safety');
+  wire('W12','fl_fc fl_crsf','UART1 ↔ ELRS RP2（预留）','SH1.0-4P → RP2 焊盘','台架零推进可留空；实飞前必须接通并验证 CH5 授权与 500 ms 失控停桨。','signal safety');
+  wire('W13','fl_fc fl_of','UART2 ↔ 下视 MTF-02P','正面 SH1.0-4P ↔ 模块 4P（无胶滑槽）','5 V / GND / TX2→RX / RX2←TX，Micolink 115200 bps；严禁误插背面 9 V DJI 口。','signal safety');
+  wire('W14','fl_fc fl_bus','UART4 ↔ BusLinker V3.0','SH1.0-4P → ⑤ TTL 三针（5 V 退针）','TX4→RX、RX4→TX、GND 共地，④ 模式跳线帽设上方 TTL 档。','signal safety');
+  wire('W15','fl_ubec fl_bus','UBEC 5A → BusLinker 供电','Output（磁环）↔ ⑦ 蓝色 2P · 7.4 V','跳帽靠电容两针，独立万用表实测 +7.4 V 与极性后断电接入，严禁 6S 直通。','power74 safety');
+  wire('W16','fl_bus fl_srv_l fl_srv_r','BusLinker → 双内缩倾转舵机','③ 1.25T → MX1.25 一分二 + 300 mm ×2','走 02 后沿进 09 护罩后槽，左 ID 21 / 右 ID 22，卸副舵盘后再锁护罩。','power74 signal');
+  return list;
+}
+
+let db, wires;
+const ink='#142e40',gray='#53677b',red='#c53325',black='#2c3944',blue='#1b679c',
+      green='#00776d',orange='#b66403',violet='#6945af',pink='#ba345d',paper='#fff',sand='#fffaf3';
+
+function label(x,y,value,size=13,color=ink,weight=500,align='middle') {
+  return `<text x="${x}" y="${y}" text-anchor="${align}" font-size="${size}" font-weight="${weight}" fill="${color}">${value}</text>`;
+}
+function box(x,y,w,h,fill,stroke='none',r=9) {
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1.35"/>`;
+}
+function line(d,color,width=2.6,broken=false) {
+  const dash = broken ? 'stroke-dasharray="5 5"' : '';
+  return `<path d="${d}" stroke="white" fill="none" stroke-width="${width+3}" opacity=".95"/><path d="${d}" stroke="${color}" fill="none" stroke-width="${width}" ${dash}/>`;
+}
+function mark(x,y,width,title,sub,color=blue,bg=paper) {
+  return box(x-width/2,y-18,width,38,bg,'none',4)+label(x,y-2,title,12,color,700)+label(x,y+13,sub,11.5,gray);
+}
+function route(id,body) {
+  const c=wires[id];
+  return `<g role="button" tabindex="0" aria-label="${id} ${c.title}" class="wire-group" data-wire="${id}" data-layers="${c.layers}"><title>${id} · ${c.title}</title>${body}</g>`;
+}
+function node(id,x,y,w,h,lines) {
+  const {title,group}=db[id];
+  const [,edge,bg]=sections[group];
+  const layers=Object.values(wires).filter(q=>q.parts.includes(id)).map(q=>q.layers).join(' ');
+  const spacing=Math.min(22,(h-14)/lines.length);
+  const center=x+w/2;
+  const content=lines.map((item,i)=>label(center,y+(h-spacing*(lines.length-1))/2+i*spacing+4,
+    item, i===0 ? (w>135?14.5:13):11.8, i===0?ink:edge,i===0?700:500)).join('');
+  return `<g role="button" tabindex="0" aria-label="${title}" class="node-card" data-id="${id}" data-title="${title}" data-layers="${layers}">${box(x,y,w,h,bg,edge)}<title>${title}</title>${content}</g>`;
+}
+function draw() {
+  const segments = [
+    box(0,0,1540,856,paper),
+    label(25,33,'WonderDuck  /  T7 PETG v3 · 6S1P 21700 双 7 寸外转子背包',19,ink,700,'start'),
+    label(25,56,'按板端丝印与端到端通断核线，交叉线不相连。左右以机身朝向（+Y 左 / −Y 右）为准。',13,gray,500,'start'),
+    label(1512,33,stageTitle(),18,load?green:red,700,'end'),
+    label(1512,56,load?'XT60 一分三全接入 · 须先完成台架零推进验收与 ELRS CH5 联锁':'台架只接第三路低流 · 两路 40A XT60 断开绝缘并拆桨',13,load?green:red,600,'end'),
+    box(20,80,398,696,'#f5f9fc','#cadde7',13),
+    box(572,80,948,696,sand,'#ead8c0',13),
+    label(38,106,'01　原机  /  2S 7.4 V（免拆肩壳）',15,blue,700,'start'),
+    label(589,106,'02　T7 背包  /  6S1P 21700 + UBEC 7.4 V',15,'#8a4812',700,'start'),
+    label(1500,106,load?'悬停 ~31.5 A · 实机约 2.445 kg':'台架隔离 · 零推进',13,load?green:red,650,'end'),
+
+    route('W1',line('M219 170H284',gray,2,true)+label(252,158,'平衡口',11.5,gray)+
+      line('M134 210V280',orange)+line('M147 210V280',black)+mark(141,245,112,'W1 · 原机 2S','7.4 V / GND',orange)),
+    route('W2',line('M93 396V478 M214 396V433H220V478 M248 369H354V478',blue)+
+      mark(93,437,107,'W2a · I²C-5','0x50')+mark(220,437,109,'W2b · 头部','原厂排线')+mark(354,437,104,'W2c · USB','/dev/input/js0')),
+    route('W3',line('M39 344H26V598H349 M93 598V668 M220 598V668 M349 598V668',blue)+
+      line('M39 355H33V612H358 M103 612V668 M230 612V668 M358 612V668',orange)+
+      mark(219,607,291,'W3 · /dev/ttyS3 · 1 Mbps','原机 15 路 · 7.4 V / GND / DATA',blue,'#f5f9fc')),
+    route('W4',line('M249 312H282 M398 311H589',blue)+line('M398 322H589',blue)+line('M398 333H589',black)+
+      label(495,237,'W4 · USB-C',16,blue,700)+label(495,258,'196 mm 双 90° 圆线',12.5,ink)+label(495,278,'D+ · D− · GND · CC',12.5,ink)+
+      label(495,297,'50 Hz · /dev/ttyACM*',12,gray)+box(429,355,132,58,'#fff0e8','#f1b293')+
+      label(495,378,'VBUS 5 V 断开',14,red,700)+label(495,398,'共地，5 V 隔离',12,red)),
+    route('W5',line('M730 154H756 M869 154H892',red,3.6)+line('M730 168H756 M869 168H892',black,3.6)+
+      mark(809,232,176,'W5 · 6S 主插','XT60 · 12 AWG',red,sand)),
+    route('W6',line('M1050 141H1144 M1050 161H1070V235H1144',red,3.4,!load)+
+      line('M1050 152H1144 M1050 172H1060V246H1144',black,3.4,!load)+
+      label(1097,132,'W6a / W6b',11.5,red,700)),
+    route('W7',line('M945 202V446H900V475',red,3)+line('M964 202V446H1026V475',black,3)+
+      mark(957,399,163,'W7 · 支路 3','压接端子进 WAGO',red,sand)),
+    route('W8',line('M784 381H822V510H850',red,3)+line('M784 395H808V580H1018V565',black,3)+
+      mark(813,462,68,'W8 · 8P','VBAT / 地',red,sand)),
+    route('W9',line('M908 565V643',red,3)+line('M1002 565V643',black,3)+
+      mark(955,615,142,'W9 · 6S 输入','UBEC · Input',red,sand)),
+    route('W10',line('M1313 146H1380 M1313 157H1380 M1313 168H1380 M1313 244H1380 M1313 255H1380 M1313 266H1380',violet,2.5,!load)+
+      label(1346,137,'W10a',12,violet,700)+label(1346,189,'3.5mm ×3',11.5,violet)+
+      label(1346,235,'W10b',12,violet,700)+label(1346,287,'3.5mm ×3',11.5,violet)),
+    route('W11',line('M784 304H1096V167H1144',green)+line('M784 316H1106V269H1144',green)+
+      line('M1144 181H1084V513H1065 M1144 285H1117V532H1065',black,2.1)+
+      mark(904,309,204,'W11 · 两路 PWM · 400 Hz','左 S1 与右 S2 分开接',green,'#e6f5f2')+
+      mark(1110,442,89,'JR 地 × 2','负 C2 / C3',black,sand)+
+      box(1263,340,237,74,'#e6f5f2','#9ad1c8')+
+      label(1381,360,'XRotor 40A 为 OPTO 无 BEC',13,green,700)+
+      label(1381,381,'仅白线信号 + 黑线地',12,ink)+label(1381,400,'无 5 V 红线，免退针',12,green)),
+    route('W12',line('M644 425V643',pink)+line('M653 425V643',red,1.9)+line('M662 425V643',black,1.9)+
+      mark(655,509,134,'W12 · UART1','5 V · CRSF · CH5',pink,sand)),
+    route('W13',line('M759 425V643',blue)+line('M768 425V643',red,1.9)+line('M777 425V643',black,1.9)+
+      mark(768,606,131,'W13 · UART2','5 V · Micolink',blue,sand)),
+    route('W14',line('M784 348H1202V643',blue)+line('M784 360H1215V643',black,2)+
+      mark(912,354,208,'W14 · UART4 · 1 Mbps','TX ↔ RX 交叉，仅共地',blue,'#e9f3f9')+
+      mark(1208,499,150,'TTL · 三针','5 V 退针绝缘',blue,sand)),
+    route('W15',line('M1053 694H1148',orange,3)+line('M1053 705H1148',black,3)+
+      label(1101,680,'W15 · 7.4 V',12,orange,700)+label(1101,725,'蓝色 2P',12,gray)),
+    route('W16',line('M1296 687H1330V592H1382 M1330 687V707H1382',orange,2.5)+
+      line('M1296 697H1340V603H1382 M1340 697V718H1382',blue)+
+      line('M1296 707H1350V614H1382 M1350 707V729H1382',black,2.1)+
+      mark(1402,501,201,'W16 · 1.25T 一分二','7.4 V · GND · DATA',orange,sand)),
+
+    node('oem_bat',39,124,180,86,['原机电池','2S · 7.4 V']),
+    node('oem_bb',284,124,114,86,['电压报警器','平衡口 · 3 芯']),
+    node('oem_sbc',39,280,210,116,['RK3566 主控','WonderDuck 扩展板','50 Hz · 网页 8095','USB-C Host · ttyS3']),
+    node('oem_j1j2',282,278,116,80,['RK3566 USB-C','Host Type-C','VBUS 5 V 隔离']),
+    node('oem_imu',39,478,110,75,['躯干 IMU','6 轴']),
+    node('oem_audio',160,478,120,75,['头部音视频','摄像头 · ToF']),
+    node('oem_pad',291,478,107,75,['手柄 · 选配','台架用网页']),
+    node('oem_leg_l',39,668,110,82,['左腿 × 5','ID 20–24']),
+    node('oem_leg_r',160,668,120,82,['右腿 × 5','ID 10–14']),
+    node('oem_head',291,668,107,82,['颈头与嘴 × 5','ID 30–34']),
+    node('fl_bat',589,121,141,81,['6S1P 21700','EVE 50PL · ≤465g','XT60 + XH 7P']),
+    node('fl_spark',756,121,113,81,['XT60 主插','12 AWG 主线','防反接']),
+    node('fl_split',892,121,158,81,['XT60 一分三','2 × XT60 接电调','支路 3 进 WAGO']),
+    node('fl_esc_l',1144,121,169,81,['左 XRotor 40A','OPTO 无 BEC · S1',load?'XT60 · 实飞接入':'台架断开绝缘']),
+    node('fl_esc_r',1144,219,169,81,['右 XRotor 40A','OPTO 无 BEC · S2',load?'XT60 · 实飞接入':'台架断开绝缘']),
+    node('fl_edf_l',1380,121,126,81,['左 XING2 2809','1250KV · CCW','GF 7040 三叶']),
+    node('fl_edf_r',1380,219,126,81,['右 XING2 2809','1250KV · CW','GF 7040 三叶']),
+    node('fl_fc',589,273,195,152,['MicoAir405v2','8P · GND/VBAT 相邻','PWM1 左 / PWM2 右','UART1 · 预留 RP2','UART2 · 无胶光流','UART4 · BusLinker']),
+    node('fl_wago',850,475,215,90,['−Y 四格 WAGO · 221-413','上排 + / C · 下排 B / A','压条锁 2×M3×12']),
+    node('fl_crsf',588,643,130,107,['RP2 · 预留','ELRS 2.4G','CRSF 420k','CH5 联锁']),
+    node('fl_of',733,643,129,107,['MTF-02P','22.1 滑槽+扎带','正面 UART2','全机零胶水']),
+    node('fl_ubec',878,643,175,107,['好盈 UBEC 5A','+Y 侧托双扎带','7.4 V 靠电容两针','先验电再接板']),
+    node('fl_bus',1148,643,148,107,['BusLinker V3.0','④ TTL · ⑤ 三针','⑦ 蓝 2P 7.4 V','③ 1.25T 输出']),
+    node('fl_srv_l',1382,551,124,93,['左内缩倾转','HX-08LCM','ID 21（+Y）']),
+    node('fl_srv_r',1382,657,124,93,['右内缩倾转','HX-08LCM','ID 22（−Y）']),
+    box(20,791,1500,50,'#f1f5f7'),
+    ...[[red,'6S 正极'],[black,'GND'],[orange,'7.4 V'],[green,'PWM'],[blue,'通信'],[pink,'遥控联锁'],[violet,'三相']].map(([color,name],i)=>
+      line('M'+(40+i*121)+' 816h21',color,3)+label(69+i*121,821,name,13,ink,500,'start')),
+    label(1496,821,'桌面台架全程断开两路 40A XT60 并拆桨 · 跨框 USB-C 必须断开 5 V VBUS',13,red,600,'end')
+  ];
+  svg.innerHTML=`<g font-family="PingFang SC, Microsoft YaHei, sans-serif" stroke-linejoin="round">${segments.join('')}</g>`;
+}
+
+function terminalMap() {
+  const rows=[['正 +（上左）','一分三支路 3 +','飞控 VBAT','UBEC IN+'],['负 C（上右）','来自 B3 跳线','左 40A JR 地','右 40A JR 地'],['负 B（下左）','来自 A3 跳线','飞控 GND','跳线至 C1'],['负 A（下右）','一分三支路 3 −','UBEC IN−','跳线至 B1']];
+  return '<h3>−Y 四格卡座 WAGO 221-413 · 逐孔分配</h3><table><thead><tr><th>端子（从 −Y 看）</th><th>孔 1</th><th>孔 2</th><th>孔 3</th></tr></thead><tbody>'+
+    rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+}
+function jump(id) {
+  return `<button class="jump" data-open="${id}">${db[id].title} ↗</button>`;
+}
+function openModuleDetail(id) {
+  const m=db[id];
+  if (!m) return;
+  $('dpBadge').textContent=sections[m.group][0]+'　/　'+stageTitle();
+  $('dpTitle').textContent=m.title;
+  const refs=m.refs.map(key=>{
+    const [name,url]=sources[key];
+    return `<a href="${url}" rel="noopener" target="_blank">${name} ↗</a>`;
+  }).join('');
+  const links=Object.values(wires).filter(c=>c.parts.includes(id)).map(c=>
+    `<button data-focus="${c.id}"><b>${c.id}</b><span>${c.title}<br><small>${c.interfaces}</small></span></button>`).join('');
+  const mainPhoto=photo(m.images[0]);
+  const extraPhotos=m.images.slice(1).map(k=>'<h3>位置对照</h3>'+photo(k)).join('');
+  $('dpContent').innerHTML=`
+    <section id="dpIllust">${mainPhoto}</section>
+    ${id==='fl_fc'?'<h3>白箭头朝上 · 右上 8P 从右向左读</h3>'+pins+serialPins:''}
+    ${id==='fl_wago'?terminalMap():''}
+    <p id="dpRole">${m.summary}</p>
+    <div class="warn" id="dpWarn">${m.warning}</div>
+    <h3>接口与规格</h3>
+    <dl id="dpSpecs">${m.specs.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    ${extraPhotos}
+    <h3>关联线束 · 点击回到主图</h3><div id="dpWires" class="links">${links}</div>
+    <div class="refs">${refs}</div>`;
+  if(!panel.open)panel.showModal();
+  panel.scrollTop=0;
+}
+function filter(name) {
+  layer=name;
+  document.querySelectorAll('.filter-btn').forEach(b=>{
+    const active=b.dataset.layer===name;
+    b.classList.toggle('active',active);
+    b.setAttribute('aria-pressed',String(active));
+  });
+  svg.querySelectorAll('[data-layers]').forEach(el=>{
+    el.classList.toggle('dimmed',name!=='all' && !el.dataset.layers.split(' ').includes(name));
+  });
+  document.querySelectorAll('.wire-row').forEach(r=>{
+    r.classList.remove('active-row');
+    r.hidden=name!=='all' && !wires[r.dataset.wire].layers.split(' ').includes(name);
+  });
+  $('inspTitle').textContent='接口索引';
+  $('inspDesc').textContent='点击图中任意部件查看实物/CAD 标注图与接口细节，点击任一线号高亮整条电气路径。';
+  $('inspLinks').innerHTML=jump('fl_fc')+jump('fl_wago')+jump('oem_j1j2');
+}
+function highlightWire(id,scroll=false) {
+  const c=wires[id];
+  if(!c)return;
+  filter('all');
+  svg.querySelectorAll('.wire-group,.node-card').forEach(el=>{
+    el.classList.toggle('dimmed',el.dataset.wire!==id&&!c.parts.includes(el.dataset.id));
+  });
+  document.querySelector('.wire-row[data-wire="'+id+'"]').classList.add('active-row');
+  $('inspTitle').textContent=id+' · '+c.title;
+  $('inspDesc').textContent=c.interfaces+'。'+c.note;
+  $('inspLinks').innerHTML=c.parts.map(jump).join('');
+  if(scroll) svg.querySelector('[data-wire="'+id+'"]').scrollIntoView({block:'center',inline:'center'});
+}
+function render() {
+  db=modules();
+  wires=connections();
+  document.querySelectorAll('[data-stage]').forEach(b=>{
+    const active=b.dataset.stage===(load?'load':'bench');
+    b.classList.toggle('active',active);
+    b.setAttribute('aria-pressed',String(active));
+  });
+  $('stageNote').innerHTML=load?
+    '<strong>实飞全接入模式</strong>XT60 一分三 12 AWG 主分电，两路直插双 XRotor 40A OPTO（悬停单路 ~15.8 A / 满载 ~30.4 A），第三路经压接端子进 −Y 四格 WAGO。实飞前务必完成零推进台架验收与 ELRS CH5 联锁测试。':
+    '<strong>零推进台架模式</strong>左右好盈 XRotor 40A 的两路 XT60 保持断开并绝缘，双 7040 三叶桨拆下。仅接支路 3 经 −Y 四格 WAGO 给飞控 VBAT 与 UBEC 供电，安全完成传感、光流与倾转联调。';
+  $('parts').innerHTML='<option value="">按部件查图 · '+Object.keys(db).length+' 项</option>'+
+    Object.keys(db).map(id=>`<option value="${id}">${db[id].title}</option>`).join('');
+  $('wireBody').innerHTML=Object.values(wires).map(c=>
+    `<tr class="wire-row" data-wire="${c.id}" role="button" tabindex="0" aria-label="高亮 ${c.id} ${c.title}"><td>${c.id}</td><td>${c.title}</td><td>${c.interfaces}</td><td>${c.note}</td></tr>`).join('');
+  $('tableStage').textContent=stageTitle();
+  draw();
+  filter(layer);
+}
+$('parts').addEventListener('change',e=>{openModuleDetail(e.target.value);e.target.value=''});
+$('dpClose').addEventListener('click',()=>panel.close());
+panel.addEventListener('click',e=>{
+  if(e.target!==panel)return;
+  const r=panel.getBoundingClientRect();
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)panel.close();
+});
+document.addEventListener('keydown',e=>{
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches('.wire-row,.wire-group,.node-card')) {
+    e.preventDefault();
+    e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+  }
+});
+document.addEventListener('click',e=>{
+  const el=e.target.closest('button,.node-card,.wire-group,.wire-row');
+  if(!el)return;
+  const d=el.dataset;
+  if(d.open||d.id)openModuleDetail(d.open||d.id);
+  else if(d.focus) {
+    panel.close();
+    highlightWire(d.focus,true);
+  } else if(d.wire)highlightWire(d.wire,el.classList.contains('wire-row'));
+  else if(d.layer)filter(d.layer);
+  else if(d.stage) {
+    load=d.stage==='load';
+    render();
+  }
+});
+function save(blob,extension) {
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;
+  a.download='WonderDuck-T7-21700-'+(load?'flight':'bench')+'.'+extension;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function exportDrawing(png) {
+  const copy=svg.cloneNode(true);
+  copy.setAttribute('width','1540');
+  copy.setAttribute('height','856');
+  copy.querySelectorAll('.dimmed').forEach(el=>el.setAttribute('opacity','0.15'));
+  const data=new Blob([new XMLSerializer().serializeToString(copy)],{type:'image/svg+xml;charset=utf-8'});
+  if(!png)return save(data,'svg');
+  const url=URL.createObjectURL(data);
+  try {
+    const img=new Image();
+    img.src=url;
+    await img.decode();
+    const canvas=document.createElement('canvas');
+    canvas.width=3080; canvas.height=1712;
+    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+    canvas.toBlob(blob=>save(blob,'png'),'image/png');
+  } finally { URL.revokeObjectURL(url); }
+}
+$('btnExportSvg').addEventListener('click',()=>exportDrawing(false));
+$('btnExportPng').addEventListener('click',()=>exportDrawing(true));
+$('quickPins').innerHTML=pins;
+$('quickPhoto').innerHTML=photo('fc');
+render();
+function deepLink() {
+  const id=location.hash.slice(1)||params.get('open');
+  if(id&&Object.hasOwn(db,id))openModuleDetail(id);
+  if(id&&Object.hasOwn(wires,id))highlightWire(id,true);
+}
+window.addEventListener('hashchange',deepLink);
+deepLink();
+</script>
+</body>
+</html>

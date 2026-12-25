@@ -1,0 +1,103 @@
+{
+  "clearance_mm": 6.599999999950421,
+  "meshes": [
+    {
+      "h_mm": 1.12,
+      "volume_mm3": 16696.57449192467,
+      "nodes": 17904,
+      "cases": {
+        "centre": {
+          "max_mm": 0.4883,
+          "work_mm": 0.1966,
+          "radial_loss_mm": 0.2298,
+          "node_gap_mm": 6.3925,
+          "peak_MPa": 1.0477,
+          "p99_MPa": 0.4177
+        },
+        "end": {
+          "max_mm": 0.8284,
+          "work_mm": 0.495,
+          "radial_loss_mm": 0.5922,
+          "node_gap_mm": 6.0411,
+          "peak_MPa": 1.5794,
+          "p99_MPa": 0.7301
+        },
+        "axial_end": {
+          "max_mm": 2.0045,
+          "work_mm": 1.7945,
+          "radial_loss_mm": 0.3281,
+          "node_gap_mm": 6.2978,
+          "peak_MPa": 5.009,
+          "p99_MPa": 1.4477
+        }
+      }
+    },
+    {
+      "h_mm": 0.77,
+      "volume_mm3": 16802.05688503663,
+      "nodes": 44330,
+      "cases": {
+        "centre": {
+          "max_mm": 0.5641,
+          "work_mm": 0.2218,
+          "radial_loss_mm": 0.2593,
+          "node_gap_mm": 6.3655,
+          "peak_MPa": 1.5714,
+          "p99_MPa": 0.4524
+        },
+        "end": {
+          "max_mm": 0.9561,
+          "work_mm": 0.5626,
+          "radial_loss_mm": 0.6688,
+          "node_gap_mm": 5.9694,
+          "peak_MPa": 1.6654,
+          "p99_MPa": 0.7803
+        },
+        "axial_end": {
+          "max_mm": 2.3535,
+          "work_mm": 2.1111,
+          "radial_loss_mm": 0.3956,
+          "node_gap_mm": 6.2363,
+          "peak_MPa": 5.3154,
+          "p99_MPa": 1.5409
+        }
+      }
+    },
+    {
+      "h_mm": 0.56,
+      "volume_mm3": 16848.30206510765,
+      "nodes": 100807,
+      "cases": {
+        "centre": {
+          "max_mm": 0.6028,
+          "work_mm": 0.235,
+          "radial_loss_mm": 0.2748,
+          "node_gap_mm": 6.34,
+          "peak_MPa": 1.2948,
+          "p99_MPa": 0.4762
+        },
+        "end": {
+          "max_mm": 1.0189,
+          "work_mm": 0.5895,
+          "radial_loss_mm": 0.7029,
+          "node_gap_mm": 5.9372,
+          "peak_MPa": 1.846,
+          "p99_MPa": 0.7937
+        },
+        "axial_end": {
+          "max_mm": 2.5396,
+          "work_mm": 2.2805,
+          "radial_loss_mm": 0.4328,
+          "node_gap_mm": 6.2019,
+          "peak_MPa": 5.987,
+          "p99_MPa": 1.6445
+        }
+      }
+    }
+  ],
+  "tip_radial_gap_mm": 6.6,
+  "load_N": 1,
+  "centre_side_mm": 0.2748,
+  "end_side_mm": 0.7029,
+  "end_axial_mm": 2.5396
+}

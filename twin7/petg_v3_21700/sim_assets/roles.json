@@ -1,0 +1,18 @@
+{
+  "axis": [
+    -0.050522955733,
+    0.19,
+    0.095
+  ],
+  "propRadiusM": 0.0889,
+  "propExitOffsetM": 0.018,
+  "preserveVisualMaterials": true,
+  "roles": {
+    "T7_frame": "core",
+    "T7_electronics": "core",
+    "T7_pod_L": "L",
+    "T7_pod_R": "R",
+    "EDF_rotor_L": "L",
+    "EDF_rotor_R": "R"
+  }
+}

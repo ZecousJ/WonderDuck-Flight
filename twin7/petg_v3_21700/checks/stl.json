@@ -1,0 +1,270 @@
+{
+  "01_saddle.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 33581.68683448435,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "01_saddle"
+  },
+  "02_short_beam.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 82978.00266879935,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "02_short_beam"
+  },
+  "03_battery_shelf.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 84039.64102513662,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "03_battery_shelf"
+  },
+  "04_arm_esc_L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 89135.53396327962,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "04_arm_esc_L"
+  },
+  "04_arm_esc_R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 89135.5357602135,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "04_arm_esc_R"
+  },
+  "04b_servo_mount_L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 4446.287864001958,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "04b_servo_mount_L"
+  },
+  "04b_servo_mount_R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 4446.287864001958,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "04b_servo_mount_R"
+  },
+  "04d_outer_ear_L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 6811.337344696236,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "04d_outer_ear_L"
+  },
+  "04d_outer_ear_R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 6811.337344559653,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "04d_outer_ear_R"
+  },
+  "05_shoe_L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 33706.92589883357,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "05_shoe_L"
+  },
+  "05_shoe_R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 33706.92666359783,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "05_shoe_R"
+  },
+  "06_horn_plate_L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 1293.8566549091145,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "06_horn_plate_L"
+  },
+  "06_horn_plate_R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 1293.8566549091147,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "06_horn_plate_R"
+  },
+  "07_controller_lower.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 13994.057362024085,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "07_controller_lower"
+  },
+  "08_controller_lid.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 12704.47470467445,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "08_controller_lid"
+  },
+  "09_servo_cover_L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 7057.665019308097,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "09_servo_cover_L"
+  },
+  "09_servo_cover_R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 7057.665019308096,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "09_servo_cover_R"
+  },
+  "10_battery_cowl.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 8604.959325139624,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "10_battery_cowl"
+  },
+  "11_frame_bridge.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 40462.99494031522,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "11_frame_bridge"
+  },
+  "13_rear_shell.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 15057.094756462611,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "13_rear_shell"
+  },
+  "Guard-L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 16895.257914065394,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "Arc_L",
+    "min_z_mm": 150.5,
+    "flat_area_mm2": 983.2179247135355
+  },
+  "Guard-R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 16895.423091824017,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "Arc_R",
+    "min_z_mm": 150.5,
+    "flat_area_mm2": 983.2179247135355
+  },
+  "cap0_L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 2204.1747132045566,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "cap0_L"
+  },
+  "cap0_R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 2204.1747132045566,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "cap0_R"
+  },
+  "cap1_L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 2204.17415525706,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "cap1_L"
+  },
+  "cap1_R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 2204.17415525706,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "cap1_R"
+  },
+  "cap2_L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 2204.1741432383424,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "cap2_L"
+  },
+  "cap2_R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 2204.1741432383424,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "cap2_R"
+  },
+  "neck_ear_L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 4549.354979228318,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "neck_ear_L"
+  },
+  "neck_ear_R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 4529.394549396799,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "neck_ear_R"
+  },
+  "skid_rear_L.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 16173.011950652632,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "skid_rear_L"
+  },
+  "skid_rear_R.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 16173.011950652646,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "skid_rear_R"
+  },
+  "wago_retainer.stl": {
+    "watertight": true,
+    "bodies": 1,
+    "volume_mm3": 2435.08779048277,
+    "non_manifold_edges": 0,
+    "reused": false,
+    "step_part": "wago_retainer"
+  }
+}

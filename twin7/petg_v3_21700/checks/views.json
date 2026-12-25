@@ -1,0 +1,45 @@
+{
+  "resolution": {
+    "hero": [
+      2400,
+      1700
+    ],
+    "saddle": [
+      2100,
+      1650
+    ],
+    "inner": [
+      2000,
+      1550
+    ],
+    "top": [
+      2160,
+      1512
+    ],
+    "minus": [
+      1920,
+      1620
+    ],
+    "zero": [
+      1920,
+      1620
+    ],
+    "plus": [
+      1920,
+      1620
+    ],
+    "bottom": [
+      2160,
+      1512
+    ],
+    "rear": [
+      3200,
+      4500
+    ],
+    "usb_c": [
+      1800,
+      1300
+    ]
+  },
+  "renderer": "CPU triangle rasterization of Blender 5.2 mesh and shape-key data"
+}

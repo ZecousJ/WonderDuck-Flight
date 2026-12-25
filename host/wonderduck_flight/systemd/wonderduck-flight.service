@@ -1,0 +1,28 @@
+[Unit]
+Description=WonderDuck backpack CLI (BenchSafe, isolate ESC power)
+After=local-fs.target
+Conflicts=robotd.service wonderduck-flight-web.service
+
+[Service]
+Type=simple
+User=wonderduck
+SupplementaryGroups=dialout i2c input
+WorkingDirectory=/opt/robot/flight
+Environment=PYTHONPATH=/opt/robot/flight
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=+/bin/sh -c 'f=/sys/devices/platform/fe8a0000.usb2-phy/otg_mode; if [ -w "$f" ] && [ "$(cat "$f")" != "host" ]; then echo host > "$f"; for i in 1 2 3 4 5 6 7 8 9 10; do ls /dev/ttyACM* >/dev/null 2>&1 && break; sleep 0.5; done; fi'
+ExecStart=/usr/bin/python3 -m wonderduck_flight run \
+  --assets /opt/robot/flight/assets \
+  --transport usb \
+  --usb-port auto \
+  --servo-port /dev/ttyS3 \
+  --no-trunk-imu \
+  --bench-safe \
+  --no-flips
+Restart=on-failure
+RestartSec=2
+KillSignal=SIGINT
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

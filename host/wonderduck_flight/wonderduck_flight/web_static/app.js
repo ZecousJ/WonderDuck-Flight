@@ -1,0 +1,655 @@
+(() => {
+  'use strict';
+
+  const clientId = 'web-' + Math.random().toString(36).slice(2, 10);
+  let lastSnap = null;
+  let es = null;
+  let sseConnected = false;
+  let lastFreshFrame = -Infinity;
+  const streamLive = () => sseConnected && !document.hidden && performance.now() - lastFreshFrame <= 350;
+  const isPilot = () => !localEstopUnconfirmed && !estopPending && streamLive() && lastSnap?.arm_requested && lastSnap.active_client_id === clientId;
+  const inControl = (mode) => isPilot() && lastSnap.mode === mode && !lastSnap.killed &&
+    !lastSnap.safety.fc_handoff && lastSnap.fc?.phase === 'ACTIVE';
+  let localEstopUnconfirmed = false;
+  let localEstopError = '';
+
+  // Held pilot controls (flight)
+  const flightHold = { up: 0, down: 0, vx: 0, strafe: 0, wz: 0 };
+  let flightHoldTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+  let controlSeq = 0;
+  let estopPending = false;
+  let estopFrame = -Infinity;
+  const controlStamp = () => ({seq: ++controlSeq, rx_time_s: lastSnap?.fc?.rx_time_s});
+
+  // ---------- Toast ----------
+  let toastTimer = null;
+  function showToast(msg, kind = 'info') {
+    const el = $('toast');
+    el.textContent = msg;
+    el.className = 'toast ' + kind;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+  }
+
+  // ---------- API Helper ----------
+  async function apiPost(path, payload = {}) {
+    try {
+      const resp = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_id: clientId, ...payload }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.ok === false) {
+        const errMsg = data.error || data.message || `请求失败 (${resp.status})`;
+        showToast(errMsg, 'err');
+      }
+      return { ok: resp.ok && data.ok !== false, status: resp.status, data };
+    } catch (err) {
+      showToast('网络通信中断: ' + err.message, 'err');
+      return { ok: false, status: 0, data: {} };
+    }
+  }
+
+  // ---------- SSE Live Telemetry ----------
+  function connectStream() {
+    if (es) {
+      try { es.close(); } catch (_) {}
+    }
+    es = new EventSource('/api/stream');
+    es.onmessage = (ev) => {
+      const snap = JSON.parse(ev.data);
+      if (snap.fc && snap.fc.age_ms <= 100 && snap.fc.rx_time_s !== lastSnap?.fc?.rx_time_s) {
+        lastFreshFrame = performance.now();
+        sseConnected = true;
+        $('connDot').className = 'brand-dot ok';
+        $('pillLink').textContent = '已连接';
+      }
+      lastSnap = snap;
+      if (snap.arm_requested && !isPilot()) releaseAllHolds();
+      renderSnapshot(snap);
+    };
+    es.onerror = () => streamLost('重连中...');
+  }
+
+  function streamLost(message) {
+    sseConnected = false;
+    releaseAllHolds();
+    $('connDot').className = 'brand-dot err';
+    $('pillLink').textContent = message;
+    if (lastSnap) renderSnapshot(lastSnap);
+  }
+
+  setInterval(() => {
+    if (sseConnected && !streamLive()) streamLost('遥测中断');
+    if (isPilot()) {
+      fetch('/api/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_id: clientId, rx_time_s: lastSnap.fc.rx_time_s }),
+      }).catch(() => {});
+    }
+  }, 200);
+
+  // ---------- Deadman release on blur / hide ----------
+  function releaseAllHolds() {
+    stopFlightHold();
+  }
+  window.addEventListener('blur', releaseAllHolds);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseAllHolds();
+  });
+
+  // ---------- Render Telemetry ----------
+  function setDot(el, state) {
+    el.className = el.className.includes('dot-inline') ? 'dot-inline ' + state : 'dot ' + state;
+  }
+
+  function renderSnapshot(s) {
+    $('pillHz').textContent = `${(s.loop_hz || 0).toFixed(1)} Hz`;
+    $('pillBus').textContent = s.sim ? 'SIM 仿真' : (s.link_label || (s.transport === 'i2c' ? `/dev/i2c-${s.i2c_bus}` : 'USB-C'));
+    if ($('lblFcLink')) $('lblFcLink').textContent = s.transport === 'i2c' ? 'I²C 飞控链路' : 'USB-C 飞控链路';
+
+    // Mode toggle & panels
+    const isBench = s.mode === 'BENCH_SAFE';
+    $('btnModeBench').classList.toggle('active', isBench);
+    $('btnModeFlight').classList.toggle('active', !isBench);
+    const lockMode = Boolean(s.killed || s.arm_requested || (s.fc && s.fc.phase !== 'LOCKED' && s.fc.phase !== 'IDLE'));
+    $('btnModeBench').disabled = lockMode;
+    $('btnModeFlight').disabled = lockMode || !s.fc || s.fc.bench_only || !s.fc.interlock_closed;
+    $('linkNotice').textContent = s.inherited_flight ? '飞控仍在执行上一次飞行。本页只读监测，急停可用。'
+      : s.sim ? '模拟遥测 · 不连接实机'
+      : !s.fc ? '等待飞控连接'
+      : s.fc.bench_only ? '无遥控台架固件 · 仅支持零推进联调，Flight 不可用'
+      : !s.fc.interlock_closed ? '飞行固件 · 未获得独立遥控授权，禁止解锁'
+      : '遥控联锁闭合 · QS8-S 一拖三的两路 XT60 尚未通过载流验收，禁止带载';
+    $('panelBench').classList.toggle('hidden', !isBench);
+    $('panelFlight').classList.toggle('hidden', isBench);
+
+    // robotd status
+    $('robotdState').textContent = s.robotd || '--';
+    $('btnRobotd').disabled = Boolean(s.arm_requested || s.inherited_flight || s.leg_servos === 'attached');
+
+    // E-STOP banners (unconfirmed critical alert vs confirmed software lock)
+    const fcConfirmedStopped = Boolean(
+      s.fc && (s.fc.phase === 'IDLE' || s.fc.phase === 'LOCKED') && !s.estop_unconfirmed
+    );
+    if (!estopPending && streamLive() && fcConfirmedStopped && !s.arm_requested && s.fc.age_ms <= 100 && s.fc.rx_time_s > estopFrame) {
+      localEstopUnconfirmed = false;
+      localEstopError = '';
+    }
+    const showFail = Boolean(s.estop_unconfirmed || localEstopUnconfirmed);
+    $('estopFailBanner').classList.toggle('hidden', !showFail);
+    if (showFail) {
+      $('estopFailDetail').textContent =
+        s.estop_error || localEstopError || '飞控尚未回报 IDLE/LOCKED，请立即使用独立停机装置并远离涵道！';
+    }
+    $('estopBanner').classList.toggle('hidden', !s.killed || showFail);
+
+    const fc = s.fc;
+    const st = s.state || {};
+
+    // State machine banner
+    const phase = s.killed ? 'E-STOP' : (streamLive() && fc ? fc.phase : 'OFFLINE');
+    const armRem = s.arming_remaining_s > 0 ? ` (${s.arming_remaining_s.toFixed(1)}s)` : '';
+    $('valPhase').textContent = phase + armRem;
+    $('valCtrlSub').textContent = s.safety.fc_handoff && !s.killed ? '暂停下发' : `${st.ctrl_phase || '--'} / ${st.ctrl_submode || '--'}`;
+    $('valFault').textContent = fc ? fc.fault : 'NO_LINK';
+
+    const banner = $('stateBanner');
+    banner.className = 'state-banner';
+    if (s.killed || phase === 'LOCKED' || phase === 'OFFLINE') banner.classList.add('locked');
+    else if (phase === 'ACTIVE') banner.classList.add('active');
+    else if (phase === 'ARMING' || phase === 'FAILSAFE') banner.classList.add('arming');
+    else banner.classList.add('idle');
+
+    // Attitude & horizon
+    const roll = Number(st.roll_deg || 0);
+    const pitch = Number(st.pitch_deg || 0);
+    const yaw = Number(st.yaw_deg || 0);
+    $('valRoll').textContent = `${roll >= 0 ? '+' : ''}${roll.toFixed(1)}°`;
+    $('valPitch').textContent = `${pitch >= 0 ? '+' : ''}${pitch.toFixed(1)}°`;
+    $('valYaw').textContent = `${yaw >= 0 ? '+' : ''}${yaw.toFixed(1)}°`;
+    const pitchPx = Math.max(-55, Math.min(55, pitch * 2.2));
+    $('horizonPitchRoll').setAttribute('transform', `translate(120,${80 + pitchPx}) rotate(${-roll})`);
+
+    if (fc) {
+      $('fcSeqBadge').textContent = `SEQ ${fc.seq}`;
+      const [ax, ay, az] = fc.accel || [0, 0, 0];
+      $('valAccel').textContent = `Accel: (${ax >= 0 ? '+' : ''}${ax.toFixed(2)}, ${ay >= 0 ? '+' : ''}${ay.toFixed(2)}, ${az >= 0 ? '+' : ''}${az.toFixed(2)}) m/s²`;
+
+      // VBAT
+      const vb = Number(fc.vbat_v || 0);
+      $('valVbat').textContent = `${vb.toFixed(2)} V`;
+      const vbPct = Math.max(0, Math.min(100, ((vb - 19.2) / (25.2 - 19.2)) * 100));
+      const barV = $('barVbat');
+      barV.style.width = `${vbPct.toFixed(0)}%`;
+      if (vb < 12.0) {
+        setDot($('dotVbat'), '');
+        barV.className = 'bar-fill';
+        $('subVbat').textContent = '仅 USB 供电（未接 6S 电池）';
+      } else if (fc.vbat_crit) {
+        setDot($('dotVbat'), 'err');
+        barV.className = 'bar-fill bar-err';
+        $('subVbat').textContent = '严重低压！禁止起飞';
+      } else if (fc.vbat_low) {
+        setDot($('dotVbat'), 'warn');
+        barV.className = 'bar-fill bar-orange';
+        $('subVbat').textContent = '电量偏低，建议尽快降落';
+      } else {
+        setDot($('dotVbat'), 'ok');
+        barV.className = 'bar-fill bar-green';
+        $('subVbat').textContent = `6S 正常 (${(vb / 6).toFixed(2)} V/片)`;
+      }
+
+      // ToF + absolute altitude vs surface-relative AGL clearance + SPL06 baro
+      const tofMm = Number(fc.tof_mm || 0);
+      $('valTof').textContent = fc.tof_valid ? `${tofMm.toFixed(0)} mm` : '无效';
+      setDot($('dotTof'), fc.tof_valid ? 'ok' : 'err');
+      $('barTof').style.width = `${Math.max(0, Math.min(100, (tofMm / 1000) * 100)).toFixed(0)}%`;
+      const zAbs = Number(st.z_est_m || 0).toFixed(2);
+      const zAgl = Number(st.z_agl_m !== undefined ? st.z_agl_m : st.z_est_m || 0).toFixed(2);
+      const baroTxt = fc.baro_ok ? ` · 气压 ${Number(fc.baro_alt_m || 0) >= 0 ? '+' : ''}${Number(fc.baro_alt_m || 0).toFixed(2)}m` : '';
+      $('subTof').textContent = `绝对 ${zAbs}m · 离地 ${zAgl}m${baroTxt}`;
+
+      // Optical Flow
+      $('valFlow').textContent = `Q ${fc.flow_q}`;
+      setDot($('dotFlow'), fc.flow_valid ? 'ok' : 'warn');
+      $('barFlow').style.width = `${Math.max(0, Math.min(100, (fc.flow_q / 255) * 100)).toFixed(0)}%`;
+      $('subFlow').textContent = `vx=${fc.flow_vx.toFixed(0)}, vy=${fc.flow_vy.toFixed(0)} cm/s`;
+
+      // I2C link
+      $('valAge').textContent = `${fc.age_ms.toFixed(0)} ms`;
+      setDot($('dotI2c'), fc.age_ms < 80 ? 'ok' : 'err');
+      $('subI2c').textContent = `错包 ${s.i2c_errors} · 腿部:${s.leg_servos === 'attached' ? '已接管' : '独立背包'}`;
+
+      // Servos L / R
+      const renderServo = (ok, deg, dotId, valId, needleId) => {
+        setDot($(dotId), ok ? 'ok' : 'err');
+        if (deg === null || deg === undefined) {
+          $(valId).textContent = '离线';
+          $(needleId).style.left = '50%';
+        } else {
+          $(valId).textContent = `${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
+          const pct = 50 + Math.max(-46, Math.min(46, (deg / 60) * 46));
+          $(needleId).style.left = `${pct.toFixed(1)}%`;
+        }
+      };
+      renderServo(fc.servo_l_ok, fc.tilt_l_deg, 'dotSrvL', 'valSrvL', 'needleSrvL');
+      renderServo(fc.servo_r_ok, fc.tilt_r_deg, 'dotSrvR', 'valSrvR', 'needleSrvR');
+    }
+
+    // EDF throttle & force bars
+    const tlPct = Number(st.thr_l_pct || 0);
+    const trPct = Number(st.thr_r_pct || 0);
+    $('barThrL').style.width = `${Math.min(100, tlPct).toFixed(1)}%`;
+    $('barThrR').style.width = `${Math.min(100, trPct).toFixed(1)}%`;
+    $('valThrL').textContent = `${tlPct.toFixed(1)}% / ${(st.force_l_n || 0).toFixed(1)}N`;
+    $('valThrR').textContent = `${trPct.toFixed(1)}% / ${(st.force_r_n || 0).toFixed(1)}N`;
+
+    // Pre-arm checklist
+    const pre = s.prearm || { items: [], can_arm_flight: false, can_arm_bench: false };
+    const grid = $('prearmGrid');
+    grid.innerHTML = (pre.items || []).map((it) => `
+      <div class="gate-item ${it.ok == null ? '' : it.ok ? 'ok' : 'fail'}">
+        <span class="gate-name"><span class="dot-inline ${it.ok == null ? '' : it.ok ? 'ok' : 'err'}"></span>${it.label}</span>
+        <span class="gate-detail hw-tabular-nums">${it.detail}</span>
+      </div>
+    `).join('');
+
+    const badge = $('prearmBadge');
+    if (pre.can_arm_flight) {
+      badge.textContent = pre.can_launch ? '预检通过' : '待给油前检查';
+      badge.className = 'badge ok';
+    } else {
+      badge.textContent = `未就绪 (${(pre.reasons_flight || []).length} 项)`;
+      badge.className = 'badge warn';
+    }
+
+    // Arm / Disarm / Active button states (spectator tabs cannot send flight/bench commands while armed)
+    const isBenchPilot = inControl('BENCH_SAFE');
+    const isFlightPilot = inControl('FLIGHT');
+    const onGround = st.ctrl_phase === 'ground';
+    const tossReady = onGround && s.safety.toss_to_hover;
+    const manual = isFlightPilot && !tossReady;
+    $('btnBenchArm').disabled = localEstopUnconfirmed || estopPending || !streamLive() || lockMode || !pre.can_arm_bench;
+    $('btnBenchDisarm').disabled = !isPilot();
+    for (const id of ['btnBenchSweep', 'sldTiltL', 'sldTiltR']) {
+      $(id).disabled = !isBenchPilot;
+    }
+    document.querySelectorAll('[data-tilt]').forEach((btn) => { btn.disabled = !isBenchPilot; });
+    $('btnFlightArm').disabled = localEstopUnconfirmed || estopPending || !streamLive() || lockMode || !pre.can_arm_flight;
+    $('btnFlightDisarm').disabled = !isPilot() || !onGround || s.safety.fc_handoff;
+    $('btnHoldUp').disabled = !manual || (onGround && !pre.can_launch);
+    $('btnHoldDown').disabled = !manual || onGround;
+    $('btnQuickTakeoff').disabled = !manual || !onGround || !pre.can_launch;
+    $('btnAutoLand').disabled = !isFlightPilot || onGround;
+    $('sldMaxZ').disabled = !streamLive() || (s.arm_requested && !isPilot());
+    document.querySelectorAll('[data-xy]').forEach((btn) => { btn.disabled = !manual || onGround; });
+    $('batteryLock').classList.toggle('hidden', !s.safety.vbat_landed_lock);
+    $('btnBatterySwap').disabled = !(streamLive() && onGround && fcConfirmedStopped && !s.arm_requested);
+    $('fcHandoff').classList.toggle('hidden', !s.safety.fc_handoff || s.killed);
+    if (!isFlightPilot && flightHoldTimer) stopFlightHold();
+
+    // Config sliders sync (don't fight while user drags)
+    if (document.activeElement !== $('sldMaxZ')) {
+      $('sldMaxZ').value = s.tethered_max_z_m;
+      $('lblMaxZ').textContent = `${Number(s.tethered_max_z_m).toFixed(2)} m`;
+    }
+    if (document.activeElement !== $('sldMaxThr')) {
+      const pct = Math.round(Number(s.max_throttle) * 100);
+      $('sldMaxThr').value = pct;
+      $('lblMaxThr').textContent = `${pct}%`;
+    }
+    $('sldMaxThr').disabled = !streamLive() || Boolean(s.arm_requested);
+    $('valZTarget').textContent = Number(st.z_target_m || 0).toFixed(2);
+    $('valZEst').textContent = Number(st.z_est_m || 0).toFixed(2);
+
+    // Overrides checkboxes
+    const ov = s.overrides || {};
+    $('chkAllowNoVbat').checked = Boolean(ov.allow_no_vbat);
+    $('chkAllowPartialSrv').checked = Boolean(ov.allow_partial_servos);
+    $('chkAllowNoTof').checked = Boolean(ov.allow_no_tof);
+    $('chkAllowNoVbat').disabled = Boolean(s.arm_requested);
+    $('chkAllowPartialSrv').disabled = Boolean(s.arm_requested);
+    $('chkAllowNoTof').disabled = Boolean(s.arm_requested);
+
+    // Indoor Safe Mode & Outdoor Toss-to-Hover safety controls
+    const sf = s.safety || {};
+    const indoorOn = sf.indoor_safe_mode !== false;
+    const tossOn = Boolean(sf.toss_to_hover) && !indoorOn;
+    const tossMs = Number(sf.toss_delay_ms || 240);
+    const dropCm = Number(sf.toss_drop_cm || (0.5 * 9.81 * (tossMs / 1000) ** 2 * 100));
+    $('chkIndoorSafe').checked = indoorOn;
+    $('chkIndoorSafe').disabled = Boolean(s.arm_requested);
+    $('badgeIndoorSafe').textContent = indoorOn ? '已保护' : '室外全姿态';
+    $('badgeIndoorSafe').className = indoorOn ? 'badge ok' : 'badge warn';
+
+    $('chkTossHover').checked = tossOn;
+    $('chkTossHover').disabled = Boolean(!streamLive() || s.arm_requested || indoorOn);
+    $('badgeTossHover').textContent = tossOn ? '已启用' : (indoorOn ? '室内禁用' : '已关闭');
+    $('tossClearance').classList.toggle('hidden', indoorOn);
+    $('tossClearance').textContent = sf.toss_required_clearance_m === null
+      ? '当前电压或推力余量不足，禁止抛飞。'
+      : `脚底净空 ${sf.foot_clearance_m.toFixed(2)} m，离手前预计至少需要 ${sf.toss_required_clearance_m.toFixed(2)} m。抛飞禁用物理系留，先制动，再降至躯干限高目标。`;
+    $('badgeTossHover').className = tossOn ? 'badge warn' : 'badge';
+
+    if (document.activeElement !== $('sldTossDelay')) {
+      $('sldTossDelay').value = tossMs;
+      $('lblTossDelay').textContent = `${tossMs}ms (~${Math.round(dropCm)}cm)`;
+    }
+    $('sldTossDelay').disabled = Boolean(s.arm_requested || indoorOn);
+    $('rowTossDelay').classList.toggle('muted', indoorOn);
+
+    // IMU check results
+    const imuC = s.imu_checks || {};
+    for (const step of ['flat', 'nose_up', 'left_up']) {
+      if (imuC[step]) {
+        const r = imuC[step];
+        const el = $('imuRes_' + step);
+        el.textContent = `${r.ok ? 'PASS' : 'FAIL'} · ${r.detail}`;
+        el.className = 'imu-res ' + (r.ok ? 'ok' : 'fail');
+      }
+    }
+
+    // Auto-trim
+    const trm = s.auto_trim || {};
+    $('trimTicks').textContent = `${trm.learned_ticks || 0} ticks`;
+    $('trimCol').textContent = `${(trm.col_n || 0) >= 0 ? '+' : ''}${(trm.col_n || 0).toFixed(2)} N`;
+    $('trimDiff').textContent = `${(trm.diff_n || 0) >= 0 ? '+' : ''}${(trm.diff_n || 0).toFixed(2)} N`;
+    $('trimPitch').textContent = `${(trm.pitch_deg || 0) >= 0 ? '+' : ''}${(trm.pitch_deg || 0).toFixed(2)}°`;
+    $('trimYaw').textContent = `${(trm.yaw_deg || 0) >= 0 ? '+' : ''}${(trm.yaw_deg || 0).toFixed(2)}°`;
+    $('btnTrimReset').disabled = !streamLive() || Boolean(s.arm_requested || (st.ctrl_phase && st.ctrl_phase !== 'ground'));
+
+    // Event log
+    const logEl = $('eventLog');
+    const evs = s.events || [];
+    logEl.innerHTML = evs.slice().reverse().map((e) => (
+      `<div class="log-line ${e.level || 'info'}"><span class="log-ts">${e.ts}</span>${escapeHtml(e.msg)}</div>`
+    )).join('');
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[ch]));
+  }
+
+  // ---------- Bind Top Controls ----------
+  $('btnModeBench').addEventListener('click', () => apiPost('/api/mode', { mode: 'BENCH_SAFE' }));
+  $('btnModeFlight').addEventListener('click', () => apiPost('/api/mode', { mode: 'FLIGHT' }));
+
+  async function triggerEstop() {
+    if (estopPending) return;
+    estopPending = true;
+    localEstopUnconfirmed = true;
+    estopFrame = lastSnap?.fc?.rx_time_s ?? -Infinity;
+    localEstopError = '急停已请求，尚未确认。请立即使用独立停机装置并远离涵道。';
+    releaseAllHolds();
+    if (lastSnap) renderSnapshot(lastSnap);
+    let confirmed = false;
+    for (let attempt = 0; attempt < 3 && !confirmed; ++attempt) {
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), 250);
+      try {
+        const reply = await fetch('/api/estop', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({client_id: clientId}), signal: abort.signal,
+        });
+        const ack = await reply.json();
+        confirmed = reply.ok && ack.fc_confirmed === true && ['IDLE','LOCKED'].includes(ack.phase);
+        if (ack.error) localEstopError = ack.error;
+      } catch {
+        localEstopError = '急停通信失败，请立即使用独立停机装置并远离涵道。';
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    estopPending = false;
+    if (confirmed) showToast('飞控已确认停机，等待新遥测', 'ok');
+    if (lastSnap) renderSnapshot(lastSnap);
+  }
+  $('btnEstop').addEventListener('click', triggerEstop);
+  $('btnRetryEstop').addEventListener('click', triggerEstop);
+  $('btnResetEstop').addEventListener('click', async () => {
+    if (estopPending || localEstopUnconfirmed) return;
+    const r = await apiPost('/api/reset-estop');
+    if (r.ok) {
+      localEstopUnconfirmed = false;
+      localEstopError = '';
+      $('estopFailBanner').classList.add('hidden');
+    }
+  });
+
+  $('btnRobotd').addEventListener('click', async () => {
+    const active = lastSnap && lastSnap.robotd === 'active';
+    const action = active ? 'stop' : 'start';
+    const r = await apiPost('/api/system/robotd', { action });
+    if (r.ok) showToast(`robotd 已${active ? '停止' : '启动'}`, 'ok');
+  });
+
+  // ---------- BenchSafe Controls ----------
+  $('btnBenchArm').addEventListener('click', () => apiPost('/api/arm'));
+  async function disarm() {
+    releaseAllHolds();
+    const r = await apiPost('/api/disarm');
+    if (r.ok && r.data.fc_confirmed) {
+      showToast(`飞控确认上锁 (${r.data.phase})，请目视确认叶轮停转`, 'ok');
+    } else if (!r.status || r.status === 503) {
+      localEstopUnconfirmed = true;
+      localEstopError = r.data.error || '上锁请求未获确认，请使用独立停机装置。';
+      $('estopFailDetail').textContent = localEstopError;
+      $('estopFailBanner').classList.remove('hidden');
+    }
+  }
+  $('btnBenchDisarm').addEventListener('click', disarm);
+  $('btnBatterySwap').addEventListener('click', async () => {
+    if (!window.confirm('确认已在地面更换 6S 电池？')) return;
+    const r = await apiPost('/api/battery-swap');
+    if (r.ok) showToast('换电已确认，保持上锁', 'ok');
+  });
+
+  function sendBenchTilt(lDeg, rDeg) {
+    $('sldTiltL').value = lDeg;
+    $('sldTiltR').value = rDeg;
+    $('lblTiltL').textContent = `${lDeg >= 0 ? '+' : ''}${Number(lDeg).toFixed(1)}°`;
+    $('lblTiltR').textContent = `${rDeg >= 0 ? '+' : ''}${Number(rDeg).toFixed(1)}°`;
+    apiPost('/api/bench', { tilt_l_deg: Number(lDeg), tilt_r_deg: Number(rDeg) });
+  }
+
+  $('sldTiltL').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    const r = $('chkSyncTilt').checked ? v : Number($('sldTiltR').value);
+    sendBenchTilt(v, r);
+  });
+  $('sldTiltR').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    const l = $('chkSyncTilt').checked ? v : Number($('sldTiltL').value);
+    sendBenchTilt(l, v);
+  });
+
+  document.querySelectorAll('[data-tilt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [l, r] = btn.dataset.tilt.split(',').map(Number);
+      sendBenchTilt(l, r);
+    });
+  });
+
+  $('btnBenchSweep').addEventListener('click', () => apiPost('/api/bench', { start_sweep: true }));
+
+  // ---------- Flight Controls ----------
+  $('btnFlightArm').addEventListener('click', () => apiPost('/api/arm'));
+  $('btnFlightDisarm').addEventListener('click', disarm);
+  $('btnQuickTakeoff').addEventListener('click', () => apiPost('/api/takeoff', controlStamp()));
+  $('btnAutoLand').addEventListener('click', () => {
+    stopFlightHold();
+    apiPost('/api/autoland');
+  });
+
+  $('sldMaxZ').addEventListener('input', (e) => {
+    $('lblMaxZ').textContent = `${Number(e.target.value).toFixed(2)} m`;
+  });
+  $('sldMaxZ').addEventListener('change', (e) => {
+    apiPost('/api/config', { tethered_max_z_m: Number(e.target.value) });
+  });
+
+  $('sldMaxThr').addEventListener('input', (e) => {
+    $('lblMaxThr').textContent = `${e.target.value}%`;
+  });
+  $('sldMaxThr').addEventListener('change', (e) => {
+    apiPost('/api/config', { max_throttle: Number(e.target.value) / 100 });
+  });
+
+  $('chkAllowNoVbat').addEventListener('change', (e) => apiPost('/api/config', { allow_no_vbat: e.target.checked }));
+  $('chkAllowPartialSrv').addEventListener('change', (e) => apiPost('/api/config', { allow_partial_servos: e.target.checked }));
+  $('chkAllowNoTof').addEventListener('change', (e) => apiPost('/api/config', { allow_no_tof: e.target.checked }));
+
+  $('chkIndoorSafe').addEventListener('change', (e) => apiPost('/api/config', { indoor_safe_mode: e.target.checked }));
+  $('chkTossHover').addEventListener('change', (e) => apiPost('/api/config', { toss_to_hover: e.target.checked }));
+  $('sldTossDelay').addEventListener('input', (e) => {
+    const ms = Number(e.target.value);
+    const cm = Math.round(0.5 * 9.81 * (ms / 1000) ** 2 * 100);
+    $('lblTossDelay').textContent = `${ms}ms (~${cm}cm)`;
+  });
+  $('sldTossDelay').addEventListener('change', (e) => {
+    apiPost('/api/config', { toss_delay_ms: Number(e.target.value) });
+  });
+
+  function pushFlightHold() {
+    if (localEstopUnconfirmed || estopPending) return;
+    if (!inControl('FLIGHT') && Object.values(flightHold).some(Boolean)) return stopFlightHold();
+    fetch('/api/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_id: clientId, ...controlStamp(), ...flightHold }),
+    }).catch(() => {});
+  }
+
+  function ensureFlightHoldLoop() {
+    const anyHeld = flightHold.up || flightHold.down || flightHold.vx || flightHold.strafe || flightHold.wz;
+    if (anyHeld && !inControl('FLIGHT')) return stopFlightHold();
+    pushFlightHold();
+    if (anyHeld && !flightHoldTimer) {
+      flightHoldTimer = setInterval(pushFlightHold, 100);
+    } else if (!anyHeld && flightHoldTimer) {
+      clearInterval(flightHoldTimer);
+      flightHoldTimer = null;
+    }
+  }
+
+  function stopFlightHold() {
+    if (!flightHoldTimer && !Object.values(flightHold).some(Boolean)) return;
+    flightHold.up = 0;
+    flightHold.down = 0;
+    flightHold.vx = 0;
+    flightHold.strafe = 0;
+    flightHold.wz = 0;
+    $('btnHoldUp').classList.remove('holding');
+    $('btnHoldDown').classList.remove('holding');
+    document.querySelectorAll('[data-xy]').forEach((b) => b.classList.remove('holding'));
+    if (flightHoldTimer) {
+      clearInterval(flightHoldTimer);
+      flightHoldTimer = null;
+    }
+    pushFlightHold();
+  }
+
+  function bindHoldButton(btn, onDown, onUp) {
+    btn.addEventListener('pointerdown', (e) => {
+      if (btn.disabled) return;
+      e.preventDefault();
+      try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+      btn.classList.add('holding');
+      onDown();
+      ensureFlightHoldLoop();
+    });
+    const end = () => {
+      btn.classList.remove('holding');
+      onUp();
+      ensureFlightHoldLoop();
+    };
+    btn.addEventListener('pointerup', end);
+    btn.addEventListener('pointercancel', end);
+    btn.addEventListener('lostpointercapture', end);
+  }
+
+  bindHoldButton($('btnHoldUp'), () => { flightHold.up = 1.0; }, () => { flightHold.up = 0.0; });
+  bindHoldButton($('btnHoldDown'), () => { flightHold.down = 1.0; }, () => { flightHold.down = 0.0; });
+
+  const xyMap = {
+    fwd: ['vx', 0.12],
+    back: ['vx', -0.12],
+    left: ['strafe', 0.25],
+    right: ['strafe', -0.25],
+    yawL: ['wz', 0.35],
+    yawR: ['wz', -0.35],
+  };
+  document.querySelectorAll('[data-xy]').forEach((btn) => {
+    const [key, val] = xyMap[btn.dataset.xy];
+    bindHoldButton(btn, () => { flightHold[key] = val; }, () => { flightHold[key] = 0.0; });
+  });
+
+  // ---------- IMU Checks & Auto-Trim ----------
+  document.querySelectorAll('[data-imu]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const step = btn.dataset.imu;
+      const r = await apiPost('/api/check/imu', { step });
+      if (r.ok && r.data.result) {
+        const res = r.data.result;
+        showToast(`IMU [${step}]: ${res.ok ? 'PASS' : 'FAIL'}`, res.ok ? 'ok' : 'err');
+      }
+    });
+  });
+
+  $('btnTrimSave').addEventListener('click', async () => {
+    const r = await apiPost('/api/autotrim', { action: 'save' });
+    if (r.ok) showToast('自配平参数已保存', 'ok');
+  });
+  $('btnTrimReset').addEventListener('click', async () => {
+    const r = await apiPost('/api/autotrim', { action: 'reset' });
+    if (r.ok) showToast('自配平参数已清零', 'ok');
+  });
+
+  // ---------- Keyboard Shortcuts ----------
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      triggerEstop();
+      return;
+    }
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (!inControl('FLIGHT')) return;
+
+    if (e.code === 'KeyL' && !e.repeat && !$('btnAutoLand').disabled) {
+      e.preventDefault();
+      stopFlightHold();
+      apiPost('/api/autoland');
+    } else if (e.code === 'ArrowUp' && !e.repeat && !$('btnHoldUp').disabled) {
+      e.preventDefault();
+      flightHold.up = 1.0;
+      $('btnHoldUp').classList.add('holding');
+      ensureFlightHoldLoop();
+    } else if (e.code === 'ArrowDown' && !e.repeat && !$('btnHoldDown').disabled) {
+      e.preventDefault();
+      flightHold.down = 1.0;
+      $('btnHoldDown').classList.add('holding');
+      ensureFlightHoldLoop();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'ArrowUp' && flightHold.up) {
+      flightHold.up = 0.0;
+      $('btnHoldUp').classList.remove('holding');
+      ensureFlightHoldLoop();
+    } else if (e.code === 'ArrowDown' && flightHold.down) {
+      flightHold.down = 0.0;
+      $('btnHoldDown').classList.remove('holding');
+      ensureFlightHoldLoop();
+    }
+  });
+
+  connectStream();
+})();

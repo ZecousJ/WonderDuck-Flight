@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.step binary
+*.stl binary
+*.glb binary
+*.onnx binary
+*.zip binary
+*.hex -text
+*.bin binary

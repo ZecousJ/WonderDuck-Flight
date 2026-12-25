@@ -1,0 +1,128 @@
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+namespace hx {
+
+constexpr uint8_t kLeftId = 21;
+constexpr uint8_t kRightId = 22;
+constexpr uint16_t kNeutralTick = 2048;
+
+constexpr uint8_t kInstPing = 0x01;
+constexpr uint8_t kInstRead = 0x02;
+constexpr uint8_t kInstWrite = 0x03;
+
+constexpr uint8_t kRegId = 5;
+constexpr uint8_t kRegTorqueEnable = 40;
+constexpr uint8_t kRegGoalPosL = 42;
+constexpr uint8_t kRegLock = 55;
+constexpr uint8_t kRegPresentPosL = 56;
+
+// Convert angle in 0.1 deg (decideg) to 12-bit FeeTech/Hiwonder servo ticks (0..4095).
+inline uint16_t positionFromDecideg(int16_t ddeg) {
+  int32_t delta = (static_cast<int32_t>(ddeg) * 4096 + (ddeg < 0 ? -1800 : 1800)) / 3600;
+  int32_t raw = static_cast<int32_t>(kNeutralTick) + delta;
+  if (raw < 0) raw = 0;
+  if (raw > 4095) raw = 4095;
+  return static_cast<uint16_t>(raw);
+}
+
+// Convert 12-bit servo ticks (0..4095) back to 0.1 deg (decideg) relative to neutral.
+inline int16_t decidegFromPosition(uint16_t raw) {
+  int32_t diff = static_cast<int32_t>(raw) - static_cast<int32_t>(kNeutralTick);
+  int32_t ddeg = (diff * 3600 + (diff < 0 ? -2048 : 2048)) / 4096;
+  return static_cast<int16_t>(ddeg);
+}
+
+inline size_t buildPing(uint8_t *b, uint8_t id) {
+  b[0] = 0xFF;
+  b[1] = 0xFF;
+  b[2] = id;
+  b[3] = 2;
+  b[4] = kInstPing;
+  b[5] = static_cast<uint8_t>(~(id + 2u + kInstPing));
+  return 6;
+}
+
+inline bool parsePingReplyAuto(const uint8_t *buf, size_t len,
+                               const uint8_t *tx_req, size_t tx_len,
+                               uint8_t &id_out, uint8_t &err_out) {
+  size_t start = 0;
+  if (tx_req != nullptr && tx_len > 0 && len >= tx_len &&
+      memcmp(buf, tx_req, tx_len) == 0) {
+    start = tx_len;
+  }
+  for (size_t i = start; i + 6 <= len; ++i) {
+    if (buf[i] == 0xFF && buf[i + 1] == 0xFF && buf[i + 3] == 2) {
+      const uint8_t id = buf[i + 2];
+      const uint8_t err = buf[i + 4];
+      const uint8_t chk = static_cast<uint8_t>(~(id + 2u + err));
+      if (buf[i + 5] == chk) {
+        id_out = id;
+        err_out = err;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+inline size_t buildWrite(uint8_t *b, uint8_t id, uint8_t addr,
+                         const uint8_t *data, size_t n) {
+  b[0] = 0xFF;
+  b[1] = 0xFF;
+  b[2] = id;
+  b[3] = static_cast<uint8_t>(n + 3);
+  b[4] = kInstWrite;
+  b[5] = addr;
+  unsigned sum = id + b[3] + kInstWrite + addr;
+  for (size_t i = 0; i < n; ++i) {
+    b[6 + i] = data[i];
+    sum += data[i];
+  }
+  b[6 + n] = static_cast<uint8_t>(~sum);
+  return 7 + n;
+}
+
+inline size_t buildRead(uint8_t *b, uint8_t id, uint8_t addr, uint8_t count) {
+  b[0] = 0xFF;
+  b[1] = 0xFF;
+  b[2] = id;
+  b[3] = 4;
+  b[4] = kInstRead;
+  b[5] = addr;
+  b[6] = count;
+  unsigned sum = id + 4u + kInstRead + addr + count;
+  b[7] = static_cast<uint8_t>(~sum);
+  return 8;
+}
+
+// One contiguous read covers torque enable (40) and the position word (56..57).
+constexpr uint8_t kFeedbackBytes = kRegPresentPosL + 2 - kRegTorqueEnable;
+constexpr size_t kFeedbackFrame = kFeedbackBytes + 6;
+
+struct MotionFeedback {
+  uint16_t position;
+  uint8_t torque;
+};
+
+inline bool parseFeedback(const uint8_t *buf, size_t len, uint8_t id, MotionFeedback &out) {
+  // A BusLinker echo has LEN=4, so it cannot be the requested feedback packet.
+  for (size_t i = 0; i + kFeedbackFrame <= len; ++i) {
+    const uint8_t *p = buf + i;
+    if (p[0] != 0xff || p[1] != 0xff || p[2] != id || p[3] != kFeedbackBytes + 2) continue;
+    unsigned sum = 0;
+    for (size_t j = 2; j < kFeedbackFrame; ++j) sum += p[j];
+    if ((sum & 0xffu) != 0xffu || p[4] != 0) continue;
+    const uint8_t *position = p + 5 + (kRegPresentPosL - kRegTorqueEnable);
+    const uint16_t raw = position[0] | (static_cast<uint16_t>(position[1]) << 8);
+    if (raw > 4095) return false;
+    out.position = raw;
+    out.torque = p[5];
+    return true;
+  }
+  return false;
+}
+
+}  // namespace hx

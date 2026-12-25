@@ -1,0 +1,11 @@
+.DS_Store
+__pycache__/
+*.pyc
+.venv*/
+.pytest_cache/
+node_modules/
+*.log
+twin7/petg_v3_21700/work/
+tutorial/video/build/
+*.blend
+*.mp4

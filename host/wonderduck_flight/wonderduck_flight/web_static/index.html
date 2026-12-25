@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>WonderDuck 6S 飞行控制台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="hw-brand-root">
+  <!-- Top Navigation & Global E-STOP -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-title">
+        <span class="brand-dot" id="connDot"></span>
+        <h1>WonderDuck 6S</h1>
+        <span class="subtitle">飞行控制台</span>
+      </div>
+      <div class="pill-group">
+        <span class="pill" id="pillLink">连接中...</span>
+        <span class="pill hw-tabular-nums" id="pillHz">-- Hz</span>
+        <span class="pill" id="pillBus">USB-C</span>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <div class="mode-switch" role="group" aria-label="运行模式">
+        <button class="mode-btn active" id="btnModeBench" data-mode="BENCH_SAFE">台架联调 BENCH_SAFE</button>
+        <button class="mode-btn" disabled id="btnModeFlight" data-mode="FLIGHT">悬停试飞 FLIGHT</button>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <button class="btn btn-ghost btn-sm" id="btnRobotd" title="切换原机 robotd 腿部控制服务">
+        robotd: <span id="robotdState">--</span>
+      </button>
+      <button class="btn btn-estop" id="btnEstop">紧急停机 (SPACE)</button>
+    </div>
+  </header>
+
+  <!-- Toast Banner -->
+  <div id="toast" class="toast hidden" role="alert"></div>
+
+  <!-- Main 3-Column Cockpit -->
+  <main class="cockpit">
+    <!-- Column 1: Attitude & Real-Time Telemetry -->
+    <section class="panel col-telemetry">
+      <div class="panel-header">
+        <h2>姿态与实时遥测</h2>
+        <span class="badge hw-tabular-nums" id="fcSeqBadge">SEQ --</span>
+      </div>
+
+      <!-- Artificial Horizon SVG -->
+      <div class="horizon-card">
+        <div class="horizon-wrap">
+          <svg id="horizonSvg" viewBox="0 0 240 160" class="horizon-svg" aria-label="姿态仪">
+            <defs>
+              <clipPath id="horizonClip">
+                <rect x="4" y="4" width="232" height="152" rx="8" />
+              </clipPath>
+            </defs>
+            <g clip-path="url(#horizonClip)">
+              <g id="horizonPitchRoll" transform="translate(120,80)">
+                <rect x="-220" y="-220" width="440" height="220" fill="#2A344B" />
+                <rect x="-220" y="0" width="440" height="220" fill="#3A302B" />
+                <line x1="-220" y1="0" x2="220" y2="0" stroke="#F79A2A" stroke-width="2" />
+                <line x1="-45" y1="-26" x2="45" y2="-26" stroke="rgba(255,255,255,0.45)" stroke-width="1.2" />
+                <line x1="-25" y1="-52" x2="25" y2="-52" stroke="rgba(255,255,255,0.35)" stroke-width="1.2" />
+                <line x1="-45" y1="26" x2="45" y2="26" stroke="rgba(255,255,255,0.45)" stroke-width="1.2" />
+                <line x1="-25" y1="52" x2="25" y2="52" stroke="rgba(255,255,255,0.35)" stroke-width="1.2" />
+              </g>
+              <!-- Fixed Center Reticle -->
+              <path d="M84,80 L106,80 L112,86 M156,80 L134,80 L128,86" fill="none" stroke="#F79A2A" stroke-width="2.5" stroke-linecap="round" />
+              <circle cx="120" cy="80" r="2.5" fill="#FFFFFF" />
+            </g>
+            <rect x="4" y="4" width="232" height="152" rx="8" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
+          </svg>
+        </div>
+        <div class="attitude-nums hw-tabular-nums">
+          <div class="att-item"><span>横滚 Roll</span><strong id="valRoll">+0.0°</strong></div>
+          <div class="att-item"><span>俯仰 Pitch</span><strong id="valPitch">+0.0°</strong></div>
+          <div class="att-item"><span>偏航 Yaw</span><strong id="valYaw">+0.0°</strong></div>
+        </div>
+        <div class="accel-line hw-tabular-nums" id="valAccel">Accel: (0.00, 0.00, 9.81) m/s²</div>
+      </div>
+
+      <!-- 4 Key Sensor Metrics -->
+      <div class="metric-grid">
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">6S 电池电压</span>
+            <span class="dot" id="dotVbat"></span>
+          </div>
+          <div class="metric-value hw-tabular-nums" id="valVbat">-- V</div>
+          <div class="bar-track"><div class="bar-fill" id="barVbat" style="width:0%"></div></div>
+          <div class="metric-sub" id="subVbat">等待上电</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">MTF-02P 激光测距</span>
+            <span class="dot" id="dotTof"></span>
+          </div>
+          <div class="metric-value hw-tabular-nums" id="valTof">-- mm</div>
+          <div class="bar-track"><div class="bar-fill bar-blue" id="barTof" style="width:0%"></div></div>
+          <div class="metric-sub hw-tabular-nums" id="subTof">估计高度 -- m</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">光流速度 &amp; 质量</span>
+            <span class="dot" id="dotFlow"></span>
+          </div>
+          <div class="metric-value hw-tabular-nums" id="valFlow">Q --</div>
+          <div class="bar-track"><div class="bar-fill bar-green" id="barFlow" style="width:0%"></div></div>
+          <div class="metric-sub hw-tabular-nums" id="subFlow">vx=0, vy=0 cm/s</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label" id="lblFcLink">USB-C 飞控链路</span>
+            <span class="dot" id="dotI2c"></span>
+          </div>
+          <div class="metric-value hw-tabular-nums" id="valAge">-- ms</div>
+          <div class="metric-sub hw-tabular-nums" id="subI2c">错包 0 · 腿部未接管</div>
+        </div>
+      </div>
+
+      <!-- Actuators: Dual EDF + Dual Tilt Servos -->
+      <div class="actuator-block">
+        <h3>执行器实时状态</h3>
+        <div class="act-row">
+          <span class="act-name">左涵道 L</span>
+          <div class="bar-track"><div class="bar-fill bar-orange" id="barThrL" style="width:0%"></div></div>
+          <span class="act-val hw-tabular-nums" id="valThrL">0.0% / 0.0N</span>
+        </div>
+        <div class="act-row">
+          <span class="act-name">右涵道 R</span>
+          <div class="bar-track"><div class="bar-fill bar-orange" id="barThrR" style="width:0%"></div></div>
+          <span class="act-val hw-tabular-nums" id="valThrR">0.0% / 0.0N</span>
+        </div>
+        <div class="act-row">
+          <span class="act-name"><span class="dot-inline" id="dotSrvL"></span>左舵机 ID21</span>
+          <div class="servo-gauge"><div class="servo-center"></div><div class="servo-needle" id="needleSrvL" style="left:50%"></div></div>
+          <span class="act-val hw-tabular-nums" id="valSrvL">--°</span>
+        </div>
+        <div class="act-row">
+          <span class="act-name"><span class="dot-inline" id="dotSrvR"></span>右舵机 ID22</span>
+          <div class="servo-gauge"><div class="servo-center"></div><div class="servo-needle" id="needleSrvR" style="left:50%"></div></div>
+          <span class="act-val hw-tabular-nums" id="valSrvR">--°</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Column 2: Flight / Bench Primary Controls -->
+    <section class="panel col-control">
+      <!-- State Machine Banner -->
+      <div class="state-banner" id="stateBanner">
+        <div class="state-main">
+          <span class="state-kicker">飞控状态机</span>
+          <strong id="valPhase">LOCKED</strong>
+        </div>
+        <div class="state-meta hw-tabular-nums">
+          <div>控制器: <span id="valCtrlSub">ground</span></div>
+          <div>故障码: <span id="valFault">OK</span></div>
+        </div>
+      </div>
+
+      <!-- E-STOP Unconfirmed Critical Alert (visible whenever FC did NOT confirm stop) -->
+      <div class="estop-fail-banner hidden" id="estopFailBanner" role="alert">
+        <div class="estop-fail-text">
+          <strong>⚠ 停机未获飞控确认！请立即使用独立停机装置并远离涵道！</strong>
+          <div id="estopFailDetail">与飞控的 I²C 或网络通信失败，切勿靠近涵道！</div>
+        </div>
+        <button class="btn btn-estop btn-sm" id="btnRetryEstop">重试急停</button>
+      </div>
+
+      <!-- E-STOP Reset Banner (only visible when killed) -->
+      <div class="estop-banner hidden" id="estopBanner">
+        <span>当前处于软件急停锁定（上位机已停发使能并收到飞控 IDLE/LOCKED 回报，请同时目视确认叶轮停转）。确认安全后请复位急停：</span>
+        <button class="btn btn-primary btn-sm" id="btnResetEstop">复位急停</button>
+      </div>
+
+      <div class="estop-banner hidden" id="batteryLock" role="alert">
+        <span>低压落地保护已锁定，请在地面更换 6S 电池。</span>
+        <button class="btn btn-secondary btn-sm" id="btnBatterySwap">已换电</button>
+      </div>
+      <div class="estop-banner hidden" id="fcHandoff" role="alert">
+        下视测距或光流反馈中断，上位机已暂停发送控制指令。请按飞控实际状态确认降落和停机。
+      </div>
+
+      <div id="linkNotice" class="info-strip">等待飞控确认固件及联锁状态</div>
+      <!-- ===== BENCH_SAFE PANEL ===== -->
+      <div id="panelBench" class="mode-panel">
+        <div class="info-strip">
+          零推进台架 · 两路电调动力输入必须断开并绝缘。仅检查遥测和 ±15° 内倾转。
+        </div>
+
+        <div class="action-row">
+          <button class="btn btn-primary btn-lg" id="btnBenchArm">解锁台架 (2s 自检)</button>
+          <button class="btn btn-secondary btn-lg" id="btnBenchDisarm">上锁卸力 (IDLE)</button>
+        </div>
+
+        <div class="subcard">
+          <div class="subcard-head">
+            <h3>倾转舵机测试 (±15°)</h3>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chkSyncTilt" checked /> 左右联动
+            </label>
+          </div>
+          <div class="slider-row">
+            <label for="sldTiltL">左舵机 L (ID 21)</label>
+            <input type="range" id="sldTiltL" min="-15" max="15" step="0.5" value="0" />
+            <span class="hw-tabular-nums slider-val" id="lblTiltL">+0.0°</span>
+          </div>
+          <div class="slider-row">
+            <label for="sldTiltR">右舵机 R (ID 22)</label>
+            <input type="range" id="sldTiltR" min="-15" max="15" step="0.5" value="0" />
+            <span class="hw-tabular-nums slider-val" id="lblTiltR">+0.0°</span>
+          </div>
+          <div class="preset-row">
+            <button class="btn btn-ghost btn-sm" data-tilt="0,0">回中 0°</button>
+            <button class="btn btn-ghost btn-sm" data-tilt="10,10">同向 +10°</button>
+            <button class="btn btn-ghost btn-sm" data-tilt="-10,-10">同向 -10°</button>
+            <button class="btn btn-ghost btn-sm" data-tilt="10,-10">差动 ±10°</button>
+            <button class="btn btn-outline-accent btn-sm" id="btnBenchSweep">自动摆动自检</button>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ===== FLIGHT PANEL ===== -->
+      <div id="panelFlight" class="mode-panel hidden">
+        <!-- Pre-arm checklist -->
+        <div class="subcard">
+          <div class="subcard-head">
+            <h3>首飞前安全门禁</h3>
+            <span class="badge" id="prearmBadge">检查中</span>
+          </div>
+          <div class="gate-grid" id="prearmGrid"></div>
+          <details class="override-details">
+            <summary>仅限无动力解锁，首次给油仍需全部通过</summary>
+            <div class="override-row">
+              <label class="checkbox-label"><input type="checkbox" id="chkAllowNoVbat" /> 允许无 6S 电池解锁</label>
+              <label class="checkbox-label"><input type="checkbox" id="chkAllowPartialSrv" /> 允许单舵机解锁</label>
+              <label class="checkbox-label"><input type="checkbox" id="chkAllowNoTof" /> 允许无 ToF 解锁</label>
+            </div>
+          </details>
+        </div>
+
+        <!-- Flight Arm / Disarm -->
+        <div class="action-row">
+          <button class="btn btn-primary btn-lg" id="btnFlightArm">解锁待命 (FLIGHT ARM)</button>
+          <button class="btn btn-secondary btn-lg" id="btnFlightDisarm">上锁停机 (DISARM)</button>
+        </div>
+
+        <!-- Tethered ceiling, throttle cap & flight safety modes -->
+        <div class="subcard">
+          <div class="slider-row">
+            <label for="sldMaxZ">限高 (躯干 m · 脚底约减 0.11m)</label>
+            <input type="range" id="sldMaxZ" min="0.15" max="1.50" step="0.05" value="0.25" />
+            <span class="hw-tabular-nums slider-val" id="lblMaxZ">0.25 m</span>
+          </div>
+          <div class="slider-row">
+            <label for="sldMaxThr">油门上限 (%)</label>
+            <input type="range" id="sldMaxThr" min="50" max="95" step="5" value="95" />
+            <span class="hw-tabular-nums slider-val" id="lblMaxThr">95%</span>
+          </div>
+          <div class="safety-divider"></div>
+          <div class="safety-toggle-row">
+            <label class="checkbox-label">
+              <input type="checkbox" id="chkIndoorSafe" checked />
+              <span>室内大倾角停桨保护 (&gt;55° 断油)</span>
+            </label>
+            <span class="badge ok" id="badgeIndoorSafe">已保护</span>
+          </div>
+          <div class="safety-toggle-row">
+            <label class="checkbox-label">
+              <input type="checkbox" id="chkTossHover" />
+              <span>室外抛飞接管</span>
+            </label>
+            <span class="badge" id="badgeTossHover">已关闭</span>
+          </div>
+          <div class="info-strip hidden" id="tossClearance"></div>
+          <div class="slider-row" id="rowTossDelay">
+            <label for="sldTossDelay">抛飞失重延迟</label>
+            <input type="range" id="sldTossDelay" min="140" max="280" step="20" value="240" />
+            <span class="hw-tabular-nums slider-val slider-val-wide" id="lblTossDelay">240ms (~28cm)</span>
+          </div>
+        </div>
+
+        <!-- Hover Altitude Controls -->
+        <div class="subcard hover-deck">
+          <div class="subcard-head">
+            <h3>悬停高度控制（松手自动定高悬停）</h3>
+            <span class="hw-tabular-nums alt-readout">目标 <strong id="valZTarget">0.25</strong> m / 实测 <strong id="valZEst">0.00</strong> m</span>
+          </div>
+          <div class="hover-grid">
+            <button class="btn btn-climb" id="btnHoldUp">
+              <span class="hold-arrow">▲</span>
+              <span>按住上升 / 起飞</span>
+              <small>键盘 ↑</small>
+            </button>
+            <button class="btn btn-descend" id="btnHoldDown">
+              <span class="hold-arrow">▼</span>
+              <span>按住下降</span>
+              <small>键盘 ↓</small>
+            </button>
+          </div>
+          <div class="action-row compact">
+            <button class="btn btn-outline-accent" id="btnQuickTakeoff">一键起飞至限高</button>
+            <button class="btn btn-secondary" id="btnAutoLand">一键平稳降落 (L)</button>
+          </div>
+        </div>
+
+        <!-- Collapsible Gentle XY / Yaw Trim Pad -->
+        <details class="subcard xy-details">
+          <summary>小范围水平微调（按住低速平移，松手定点刹车）</summary>
+          <div class="xy-pad">
+            <button class="btn btn-ghost btn-xy" data-xy="yawL">↶ 左转</button>
+            <button class="btn btn-ghost btn-xy" data-xy="fwd">↑ 前进</button>
+            <button class="btn btn-ghost btn-xy" data-xy="yawR">↷ 右转</button>
+            <button class="btn btn-ghost btn-xy" data-xy="left">← 左移</button>
+            <button class="btn btn-ghost btn-xy" data-xy="back">↓ 后退</button>
+            <button class="btn btn-ghost btn-xy" data-xy="right">→ 右移</button>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- Column 3: IMU Checks, Auto-Trim & Event Log -->
+    <section class="panel col-tools">
+      <div class="panel-header">
+        <h2>自检、自配平与日志</h2>
+      </div>
+
+      <!-- IMU Quick Sign-off -->
+      <div class="subcard">
+        <div class="subcard-head">
+          <h3>IMU 三轴方向签收（上锁态）</h3>
+        </div>
+        <div class="imu-check-list">
+          <div class="imu-check-row">
+            <button class="btn btn-ghost btn-sm" data-imu="flat">测平放</button>
+            <span class="imu-res" id="imuRes_flat">未测（USB-C 朝尾平放）</span>
+          </div>
+          <div class="imu-check-row">
+            <button class="btn btn-ghost btn-sm" data-imu="nose_up">测抬头 ~30°</button>
+            <span class="imu-res" id="imuRes_nose_up">未测（抬高 USB-C 对侧）</span>
+          </div>
+          <div class="imu-check-row">
+            <button class="btn btn-ghost btn-sm" data-imu="left_up">测抬左侧 ~30°</button>
+            <span class="imu-res" id="imuRes_left_up">未测（抬高 GPS/I2C 侧）</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4-Axis Auto-Trim -->
+      <div class="subcard">
+        <div class="subcard-head">
+          <h3>四轴在线自配平 (Auto-Trim)</h3>
+          <span class="badge hw-tabular-nums" id="trimTicks">0 ticks</span>
+        </div>
+        <div class="trim-grid hw-tabular-nums">
+          <div><span>总距 col</span><strong id="trimCol">+0.00 N</strong></div>
+          <div><span>横滚 diff</span><strong id="trimDiff">+0.00 N</strong></div>
+          <div><span>俯仰 pitch</span><strong id="trimPitch">+0.00°</strong></div>
+          <div><span>偏航 yaw</span><strong id="trimYaw">+0.00°</strong></div>
+        </div>
+        <div class="action-row compact">
+          <button class="btn btn-ghost btn-sm" id="btnTrimSave">保存到板端</button>
+          <button class="btn btn-ghost btn-sm" id="btnTrimReset">清零配平</button>
+        </div>
+      </div>
+
+      <!-- Live Event Log -->
+      <div class="subcard log-card">
+        <div class="subcard-head">
+          <h3>实时事件日志</h3>
+          <span class="badge">20 Hz SSE</span>
+        </div>
+        <div id="eventLog" class="event-log"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1193 @@
+{
+  "method": "0.20 mm raster, X/Y/Z rays between opposing planar faces. Explicit bore sections. Does not bound curved or oblique walls.",
+  "parts": {
+    "01_saddle": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "02_short_beam": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "03_battery_shelf": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "04_arm_esc_L": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "04_arm_esc_R": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "04b_servo_mount_L": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "04b_servo_mount_R": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "04d_outer_ear_L": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "04d_outer_ear_R": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "05_shoe_L": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "05_shoe_R": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "06_horn_plate_L": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "06_horn_plate_R": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "07_controller_lower": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "08_controller_lid": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "09_servo_cover_L": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "09_servo_cover_R": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "10_battery_cowl": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "11_frame_bridge": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "13_rear_shell": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "Guard-L": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "Guard-R": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "cap0_L": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "cap0_R": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "cap1_L": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "cap1_R": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "cap2_L": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "cap2_R": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "neck_ear_L": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "neck_ear_R": {
+      "limit_mm": 2.4,
+      "undersize": []
+    },
+    "skid_rear_L": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "skid_rear_R": {
+      "limit_mm": 1.8,
+      "undersize": []
+    },
+    "wago_retainer": {
+      "limit_mm": 1.8,
+      "undersize": []
+    }
+  },
+  "sections": {
+    "11_frame_bridge": {
+      "bottom_front": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          0.02,
+          -42.7
+        ],
+        "faces_mm": [
+          -29.57099,
+          -26.97
+        ],
+        "wall_mm": 2.601
+      },
+      "hanger_return": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          36.25,
+          49.1
+        ],
+        "faces_mm": [
+          -60.45,
+          -58.0
+        ],
+        "wall_mm": 2.45
+      },
+      "shelf": {
+        "required_mm": 2.4,
+        "axis": "Z",
+        "uv": [
+          -50,
+          24.5
+        ],
+        "faces_mm": [
+          52.65,
+          55.16
+        ],
+        "wall_mm": 2.51
+      },
+      "keel": {
+        "required_mm": 2.4,
+        "axis": "Z",
+        "uv": [
+          -40,
+          0
+        ],
+        "faces_mm": [
+          -41.7485,
+          -36.2
+        ],
+        "wall_mm": 5.5485
+      },
+      "bottom_L": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -32.67,
+          -42.7
+        ],
+        "faces_mm": [
+          3.07924,
+          5.7
+        ],
+        "wall_mm": 2.6208
+      },
+      "nut_inner_L": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -50,
+          49.3
+        ],
+        "faces_mm": [
+          35.25,
+          37.65
+        ],
+        "wall_mm": 2.4
+      },
+      "nut_outer_L": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -50,
+          49.3
+        ],
+        "faces_mm": [
+          43.35,
+          45.9
+        ],
+        "wall_mm": 2.55
+      },
+      "driver_L": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -60.32,
+          34.9
+        ],
+        "faces_mm": [
+          25.70891,
+          29.0
+        ],
+        "wall_mm": 3.2911
+      },
+      "bottom_R": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -32.67,
+          -42.7
+        ],
+        "faces_mm": [
+          -5.7,
+          -3.11924
+        ],
+        "wall_mm": 2.5808
+      },
+      "nut_inner_R": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -50,
+          49.3
+        ],
+        "faces_mm": [
+          -37.65,
+          -35.25
+        ],
+        "wall_mm": 2.4
+      },
+      "nut_outer_R": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -50,
+          49.3
+        ],
+        "faces_mm": [
+          -45.9,
+          -43.35
+        ],
+        "wall_mm": 2.55
+      },
+      "driver_R": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -60.32,
+          34.9
+        ],
+        "faces_mm": [
+          -29.0,
+          -25.71891
+        ],
+        "wall_mm": 3.2811
+      }
+    },
+    "07_controller_lower": {
+      "usb_fc_nut": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          -5.25,
+          68.5
+        ],
+        "faces_mm": [
+          -72.22203,
+          -70.22295
+        ],
+        "wall_mm": 1.9991
+      },
+      "usb_fc": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          -5.25,
+          72
+        ],
+        "faces_mm": [
+          -70.80249,
+          -68.97274
+        ],
+        "wall_mm": 1.8298
+      },
+      "fc_nut": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          -35.75,
+          68.5
+        ],
+        "faces_mm": [
+          -72.22218,
+          -70.22295
+        ],
+        "wall_mm": 1.9992
+      },
+      "buslinker_nut": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          6.5,
+          68.5
+        ],
+        "faces_mm": [
+          -80.02296,
+          -75.62296
+        ],
+        "wall_mm": 4.4
+      },
+      "fc": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          -35.75,
+          72
+        ],
+        "faces_mm": [
+          -70.80296,
+          -68.97295
+        ],
+        "wall_mm": 1.83
+      },
+      "buslinker": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          6.5,
+          72
+        ],
+        "faces_mm": [
+          -77.22295,
+          -74.42296
+        ],
+        "wall_mm": 2.8
+      }
+    },
+    "02_short_beam": {
+      "notch_roof": {
+        "required_mm": 2.4,
+        "axis": "Z",
+        "uv": [
+          -50,
+          32
+        ],
+        "faces_mm": [
+          58.6,
+          61.1
+        ],
+        "wall_mm": 2.5
+      },
+      "sleeve_floor": {
+        "required_mm": 2.4,
+        "axis": "Z",
+        "uv": [
+          -94.65,
+          15
+        ],
+        "faces_mm": [
+          51.15,
+          53.90002
+        ],
+        "wall_mm": 2.75
+      },
+      "sleeve_roof": {
+        "required_mm": 2.4,
+        "axis": "Z",
+        "uv": [
+          -94.65,
+          15
+        ],
+        "faces_mm": [
+          64.89991,
+          67.65
+        ],
+        "wall_mm": 2.7501
+      },
+      "clamp_L": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          63,
+          54
+        ],
+        "faces_mm": [
+          -105.7,
+          -103.0
+        ],
+        "wall_mm": 2.7
+      },
+      "clamp_R": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          -63,
+          54
+        ],
+        "faces_mm": [
+          -105.7,
+          -103.0
+        ],
+        "wall_mm": 2.7
+      }
+    },
+    "03_battery_shelf": {
+      "WAGO_web": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          -58,
+          15
+        ],
+        "faces_mm": [
+          -103.35,
+          -101.45
+        ],
+        "wall_mm": 1.9
+      },
+      "WAGO_lip": {
+        "required_mm": 1.8,
+        "axis": "Z",
+        "uv": [
+          -122.3,
+          -58
+        ],
+        "faces_mm": [
+          20.6,
+          22.55
+        ],
+        "wall_mm": 1.95
+      },
+      "WAGO_window": {
+        "required_mm": 1.8,
+        "axis": "Y",
+        "uv": [
+          -113,
+          11
+        ],
+        "faces_mm": [
+          -51.4,
+          -49.5
+        ],
+        "wall_mm": 1.9
+      },
+      "MTF_tie": {
+        "required_mm": 1.8,
+        "axis": "Z",
+        "uv": [
+          -96,
+          12
+        ],
+        "faces_mm": [
+          -41.35,
+          -39.35
+        ],
+        "wall_mm": 2.0
+      },
+      "MTF_ledge": {
+        "required_mm": 1.8,
+        "axis": "Z",
+        "uv": [
+          -80,
+          10.5
+        ],
+        "faces_mm": [
+          -41.35,
+          -38.9
+        ],
+        "wall_mm": 2.45
+      },
+      "MTF_stop": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          3,
+          -38
+        ],
+        "faces_mm": [
+          -77.35,
+          -75.3
+        ],
+        "wall_mm": 2.05
+      },
+      "rear_nut_end": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          46,
+          20.4
+        ],
+        "faces_mm": [
+          -110.4,
+          -107.8
+        ],
+        "wall_mm": 2.6
+      }
+    },
+    "08_controller_lid": {
+      "roof": {
+        "required_mm": 1.8,
+        "axis": "Z",
+        "uv": [
+          -66,
+          20
+        ],
+        "faces_mm": [
+          94.85,
+          96.8
+        ],
+        "wall_mm": 1.95
+      }
+    },
+    "04b_servo_mount_L": {
+      "web": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          -139,
+          95
+        ],
+        "faces_mm": [
+          -43.67295,
+          -41.72296
+        ],
+        "wall_mm": 1.95
+      },
+      "ring": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          -139,
+          77.01
+        ],
+        "faces_mm": [
+          -83.0803,
+          -81.18089
+        ],
+        "wall_mm": 1.8994
+      }
+    },
+    "06_horn_plate_L": {
+      "seat": {
+        "required_mm": 1.8,
+        "axis": "Y",
+        "uv": [
+          -55.522955732556504,
+          96.5
+        ],
+        "faces_mm": [
+          -145.92,
+          -142.92
+        ],
+        "wall_mm": 3.0
+      }
+    },
+    "09_servo_cover_L": {
+      "seat": {
+        "required_mm": 1.8,
+        "axis": "Y",
+        "uv": [
+          -65.1929557325565,
+          104.5
+        ],
+        "faces_mm": [
+          -115.17,
+          -111.4
+        ],
+        "wall_mm": 3.77
+      }
+    },
+    "01_saddle": {
+      "nut_outer_L": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -37,
+          48
+        ],
+        "faces_mm": [
+          41.9,
+          44.5
+        ],
+        "wall_mm": 2.6
+      },
+      "nut_outer_R": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -37,
+          48
+        ],
+        "faces_mm": [
+          -44.5,
+          -41.9
+        ],
+        "wall_mm": 2.6
+      }
+    },
+    "04_arm_esc_L": {
+      "yoke_nut": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          75,
+          60.1
+        ],
+        "faces_mm": [
+          -66.44296,
+          -63.92295
+        ],
+        "wall_mm": 2.52
+      },
+      "yoke_bore": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -61.023,
+          57
+        ],
+        "faces_mm": [
+          76.67948,
+          81.0
+        ],
+        "wall_mm": 4.3205
+      },
+      "carrier": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -74.7,
+          77
+        ],
+        "faces_mm": [
+          141.17,
+          143.77
+        ],
+        "wall_mm": 2.6
+      },
+      "inner_shoulder": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -47,
+          95
+        ],
+        "faces_mm": [
+          164.95,
+          167.55
+        ],
+        "wall_mm": 2.6
+      },
+      "tongue": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -50.5,
+          82
+        ],
+        "faces_mm": [
+          202.2,
+          204.7
+        ],
+        "wall_mm": 2.5
+      },
+      "stop": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -89.5,
+          59
+        ],
+        "faces_mm": [
+          164.2,
+          166.85001
+        ],
+        "wall_mm": 2.65
+      },
+      "clamp": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          94,
+          54
+        ],
+        "faces_mm": [
+          -105.7,
+          -103.0
+        ],
+        "wall_mm": 2.7
+      },
+      "comb": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          154,
+          78
+        ],
+        "faces_mm": [
+          -78.31072,
+          -76.38928
+        ],
+        "wall_mm": 1.9214
+      }
+    },
+    "04d_outer_ear_L": {
+      "exit": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -46.9,
+          95
+        ],
+        "faces_mm": [
+          210.2,
+          212.85001
+        ],
+        "wall_mm": 2.65
+      }
+    },
+    "05_shoe_L": {
+      "lower_tie": {
+        "required_mm": 1.8,
+        "axis": "Z",
+        "uv": [
+          -56.5,
+          166
+        ],
+        "faces_mm": [
+          123.5,
+          125.65
+        ],
+        "wall_mm": 2.15
+      },
+      "side_web": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          199.5,
+          120
+        ],
+        "faces_mm": [
+          -46.82296,
+          -44.20277
+        ],
+        "wall_mm": 2.6202
+      },
+      "motor_0": {
+        "required_mm": 4.1,
+        "axis": "Z",
+        "uv": [
+          -57.8229557325565,
+          180.5
+        ],
+        "faces_mm": [
+          146.2,
+          150.5
+        ],
+        "wall_mm": 4.3
+      },
+      "motor_1": {
+        "required_mm": 4.1,
+        "axis": "Z",
+        "uv": [
+          -57.8229557325565,
+          199.5
+        ],
+        "faces_mm": [
+          146.2,
+          150.5
+        ],
+        "wall_mm": 4.3
+      },
+      "motor_2": {
+        "required_mm": 4.1,
+        "axis": "Z",
+        "uv": [
+          -38.8229557325565,
+          180.5
+        ],
+        "faces_mm": [
+          146.2,
+          150.5
+        ],
+        "wall_mm": 4.3
+      },
+      "motor_3": {
+        "required_mm": 4.1,
+        "axis": "Z",
+        "uv": [
+          -38.8229557325565,
+          199.5
+        ],
+        "faces_mm": [
+          146.2,
+          150.5
+        ],
+        "wall_mm": 4.3
+      }
+    },
+    "neck_ear_L": {
+      "plate": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          15,
+          43
+        ],
+        "faces_mm": [
+          19.36,
+          23.64
+        ],
+        "wall_mm": 4.28
+      },
+      "top_bore_outer": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          21,
+          44.66
+        ],
+        "faces_mm": [
+          21.13964,
+          23.65
+        ],
+        "wall_mm": 2.5104
+      },
+      "rear_bore_outer": {
+        "required_mm": 2.4,
+        "axis": "Z",
+        "uv": [
+          14.99,
+          21
+        ],
+        "faces_mm": [
+          36.0,
+          38.51
+        ],
+        "wall_mm": 2.51
+      }
+    },
+    "04b_servo_mount_R": {
+      "web": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          139,
+          95
+        ],
+        "faces_mm": [
+          -43.67295,
+          -41.72296
+        ],
+        "wall_mm": 1.95
+      },
+      "ring": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          139,
+          77.01
+        ],
+        "faces_mm": [
+          -83.0803,
+          -81.18089
+        ],
+        "wall_mm": 1.8994
+      }
+    },
+    "06_horn_plate_R": {
+      "seat": {
+        "required_mm": 1.8,
+        "axis": "Y",
+        "uv": [
+          -55.522955732556504,
+          96.5
+        ],
+        "faces_mm": [
+          142.92,
+          145.92
+        ],
+        "wall_mm": 3.0
+      }
+    },
+    "09_servo_cover_R": {
+      "seat": {
+        "required_mm": 1.8,
+        "axis": "Y",
+        "uv": [
+          -65.1929557325565,
+          104.5
+        ],
+        "faces_mm": [
+          111.4,
+          115.17
+        ],
+        "wall_mm": 3.77
+      }
+    },
+    "04_arm_esc_R": {
+      "yoke_nut": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          -75,
+          60.1
+        ],
+        "faces_mm": [
+          -66.44296,
+          -63.92295
+        ],
+        "wall_mm": 2.52
+      },
+      "yoke_bore": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -61.023,
+          57
+        ],
+        "faces_mm": [
+          -81.0,
+          -76.67948
+        ],
+        "wall_mm": 4.3205
+      },
+      "carrier": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -74.7,
+          77
+        ],
+        "faces_mm": [
+          -143.77,
+          -141.17
+        ],
+        "wall_mm": 2.6
+      },
+      "inner_shoulder": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -47,
+          95
+        ],
+        "faces_mm": [
+          -167.55,
+          -164.95
+        ],
+        "wall_mm": 2.6
+      },
+      "tongue": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -50.5,
+          82
+        ],
+        "faces_mm": [
+          -204.7,
+          -202.2
+        ],
+        "wall_mm": 2.5
+      },
+      "stop": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -89.5,
+          59
+        ],
+        "faces_mm": [
+          -166.85001,
+          -164.2
+        ],
+        "wall_mm": 2.65
+      },
+      "clamp": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          -94,
+          54
+        ],
+        "faces_mm": [
+          -105.7,
+          -103.0
+        ],
+        "wall_mm": 2.7
+      },
+      "comb": {
+        "required_mm": 1.8,
+        "axis": "X",
+        "uv": [
+          -154,
+          78
+        ],
+        "faces_mm": [
+          -78.31072,
+          -76.38928
+        ],
+        "wall_mm": 1.9214
+      }
+    },
+    "04d_outer_ear_R": {
+      "exit": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          -46.9,
+          95
+        ],
+        "faces_mm": [
+          -212.85001,
+          -210.2
+        ],
+        "wall_mm": 2.65
+      }
+    },
+    "05_shoe_R": {
+      "lower_tie": {
+        "required_mm": 1.8,
+        "axis": "Z",
+        "uv": [
+          -56.5,
+          -166
+        ],
+        "faces_mm": [
+          123.5,
+          125.65
+        ],
+        "wall_mm": 2.15
+      },
+      "side_web": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          -199.5,
+          120
+        ],
+        "faces_mm": [
+          -46.82296,
+          -44.20277
+        ],
+        "wall_mm": 2.6202
+      },
+      "motor_0": {
+        "required_mm": 4.1,
+        "axis": "Z",
+        "uv": [
+          -57.8229557325565,
+          -180.5
+        ],
+        "faces_mm": [
+          146.2,
+          150.5
+        ],
+        "wall_mm": 4.3
+      },
+      "motor_1": {
+        "required_mm": 4.1,
+        "axis": "Z",
+        "uv": [
+          -57.8229557325565,
+          -199.5
+        ],
+        "faces_mm": [
+          146.2,
+          150.5
+        ],
+        "wall_mm": 4.3
+      },
+      "motor_2": {
+        "required_mm": 4.1,
+        "axis": "Z",
+        "uv": [
+          -38.8229557325565,
+          -180.5
+        ],
+        "faces_mm": [
+          146.2,
+          150.5
+        ],
+        "wall_mm": 4.3
+      },
+      "motor_3": {
+        "required_mm": 4.1,
+        "axis": "Z",
+        "uv": [
+          -38.8229557325565,
+          -199.5
+        ],
+        "faces_mm": [
+          146.2,
+          150.5
+        ],
+        "wall_mm": 4.3
+      }
+    },
+    "neck_ear_R": {
+      "plate": {
+        "required_mm": 2.4,
+        "axis": "Y",
+        "uv": [
+          15,
+          43
+        ],
+        "faces_mm": [
+          -23.64,
+          -19.78
+        ],
+        "wall_mm": 3.86
+      },
+      "top_bore_outer": {
+        "required_mm": 2.4,
+        "axis": "X",
+        "uv": [
+          -21,
+          44.66
+        ],
+        "faces_mm": [
+          21.13964,
+          23.65
+        ],
+        "wall_mm": 2.5104
+      },
+      "rear_bore_outer": {
+        "required_mm": 2.4,
+        "axis": "Z",
+        "uv": [
+          14.99,
+          -21
+        ],
+        "faces_mm": [
+          36.0,
+          38.51
+        ],
+        "wall_mm": 2.51
+      }
+    }
+  },
+  "upper_ST3": {
+    "L": {
+      "required_inner_mm": 1.1,
+      "inner_mm": 1.1205,
+      "channel_roof_mm": null
+    },
+    "R": {
+      "required_inner_mm": 1.1,
+      "inner_mm": 1.1305,
+      "channel_roof_mm": null
+    }
+  },
+  "passed": true
+}

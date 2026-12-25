@@ -1,0 +1,982 @@
+"""Unit and HIL safety tests for WonderDuck 6S RK3566 Web Flight Console."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+from wonderduck_flight.pico_i2c import MockPicoTransport, PicoMode, PicoPhase
+from wonderduck_flight.web_console import (
+    BENCH_MAX_TILT_DEG,
+    FlightWebRuntime,
+    ReusableThreadingHTTPServer,
+    WebConsoleConfig,
+    _make_handler,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+ASSETS_DIR = REPO_ROOT / "host" / "policies"
+
+
+def _make_runtime(monkeypatch, sim_clock_fn=None, tmp_path: Path | None = None) -> tuple[FlightWebRuntime, MockPicoTransport]:
+    t = [100.0]
+
+    def now_fn() -> float:
+        return t[0]
+
+    clock = sim_clock_fn or now_fn
+    monkeypatch.setattr(time, "monotonic", clock)
+    mock = MockPicoTransport()
+    mock.now_fn = clock
+    mock.interlock_closed = True
+    mock.imu_ok = True
+    mock.vbat_mv = 24800
+    mock.tof_mm = 70
+    mock.flow_q = 120
+    mock.accel_mg = (0, 0, 1000)
+
+    cfg = WebConsoleConfig(
+        assets_dir=ASSETS_DIR,
+        sim=False,  # exercise real safety gate checks (non-sim!) with injected MockPicoTransport
+        tethered_max_z_m=0.25,
+        max_throttle=0.90,
+        auto_trim_file=str(tmp_path / "auto_trim.json") if tmp_path else None,
+    )
+    rt = FlightWebRuntime(cfg, transport=mock)
+    return rt, mock
+
+
+def _http_json(url: str, method: str = "GET", payload: dict | None = None) -> tuple[int, dict]:
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method=method,
+        headers={"Content-Type": "application/json"} if data is not None else {},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read().decode("utf-8"))
+
+
+def test_prearm_gates_and_mode_switch(tmp_path: Path, monkeypatch) -> None:
+    rt, mock = _make_runtime(monkeypatch, tmp_path=tmp_path)
+    try:
+        rt.step_once()
+        # Starts in BENCH_SAFE, can switch to FLIGHT while disarmed
+        code, res = rt.set_mode("FLIGHT")
+        assert code == 200 and res["ok"]
+
+        # 1. Low battery blocks FLIGHT arming
+        mock.vbat_mv = 18000
+        rt.step_once()
+        code, res = rt.arm_request("c1")
+        assert code == 409 and "电压" in res["error"]
+
+        # 2. Tilted body blocks FLIGHT arming, and nose-up (ax > 0) displays positive pitch_deg for PFD
+        mock.vbat_mv = 24500
+        mock.accel_mg = (500, 0, 866)  # ~30 deg nose-up tilt in FLU (+X forward)
+        for _ in range(25):
+            rt.step_once()
+        assert rt.get_snapshot()["state"]["pitch_deg"] > 12.0
+        code, res = rt.arm_request("c1")
+        assert code == 409 and "倾角" in res["error"]
+
+        # 3. Missing ToF blocks FLIGHT arming
+        mock.accel_mg = (0, 0, 1000)
+        mock.tof_mm = 0
+        rt._last_tof_valid_s = -1e9
+        rt.step_once()
+        code, res = rt.arm_request("c1")
+        assert code == 409 and "测距" in res["error"]
+
+        # 4. All nominal -> arm succeeds, and mode switch is locked while armed
+        mock.tof_mm = 70
+        rt.step_once()
+        code, res = rt.arm_request("c1")
+        assert code == 200 and res["ok"]
+
+        code, res = rt.set_mode("BENCH_SAFE")
+        assert code == 409 and "上锁" in res["error"]
+
+        rt.disarm_request("c1")
+        rt.step_once()
+        code, _ = rt.set_mode("BENCH_SAFE")
+        assert code == 200
+    finally:
+        rt.stop()
+
+
+def test_bench_safe_caps_deadman_and_estop(tmp_path: Path, monkeypatch) -> None:
+    t_sim = [10.0]
+    rt, mock = _make_runtime(monkeypatch, sim_clock_fn=lambda: t_sim[0], tmp_path=tmp_path)
+    try:
+        # Even with vbat=0 (desk USB), BENCH_SAFE arming works
+        mock.vbat_mv = 20
+        rt.step_once()
+        code, _ = rt.arm_request("c1")
+        assert code == 200
+
+        # Advance 2.2s in simulated FC clock to enter ACTIVE
+        for _ in range(115):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+        assert mock.phase == PicoPhase.ACTIVE
+
+        code, _ = rt.set_bench_control({"client_id":"c1","thr_l_pct":8.0})
+        assert code == 409
+        code, _ = rt.set_bench_control({"client_id":"c1","tilt_l_deg":45.0,"tilt_r_deg":-35.0})
+        assert code == 200
+        t_sim[0] += 0.02
+        rt.step_once()
+        assert mock.thr_l_pm == mock.thr_r_pm == 0
+        assert mock.tilt_l_ddeg == int(BENCH_MAX_TILT_DEG * 10)
+        assert mock.tilt_r_ddeg == -int(BENCH_MAX_TILT_DEG * 10)
+
+        # E-STOP kills immediately & blocks re-arm until reset
+        rt.estop()
+        t_sim[0] += 0.02
+        rt.step_once()
+        assert rt.controller.killed is True
+        assert mock.phase == PicoPhase.IDLE
+        code, _ = rt.arm_request("c1")
+        assert code == 409
+
+        # Reset E-STOP keeps disarmed and allows arming again
+        rt.reset_estop()
+        rt.step_once()
+        assert rt.controller.killed is False
+        assert rt.arm.requested is False
+        code, _ = rt.arm_request("c1")
+        assert code == 200
+    finally:
+        rt.stop()
+
+
+def test_heartbeat_watchdog_triggers_autoland_and_disarm(tmp_path: Path, monkeypatch) -> None:
+    t_sim = [20.0]
+    rt, mock = _make_runtime(monkeypatch, sim_clock_fn=lambda: t_sim[0], tmp_path=tmp_path)
+    try:
+        rt.step_once()
+        assert rt.set_mode("FLIGHT")[0] == 200
+        assert rt.arm_request("c1")[0] == 200
+        for _ in range(115):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+        assert mock.phase == PicoPhase.ACTIVE
+
+        # Simulate airborne phase + browser heartbeat timeout -> triggers AutoLand!
+        rt.controller.phase = "air"
+        rt.last_heartbeat_s = time.monotonic() - 1.5
+        t_sim[0] += 0.02
+        rt.step_once()
+        assert rt.controller.auto_land or rt.controller.pending_auto_land
+
+        # Once landed back to ground during heartbeat loss, auto-disarms safely!
+        rt.controller.phase = "ground"
+        t_sim[0] += 0.02
+        rt.step_once()
+        assert rt.arm.requested is False
+    finally:
+        rt.stop()
+
+
+def test_prearm_up_button_does_not_launch_on_arm(tmp_path: Path, monkeypatch) -> None:
+    t_sim = [30.0]
+    rt, mock = _make_runtime(monkeypatch, sim_clock_fn=lambda: t_sim[0], tmp_path=tmp_path)
+    try:
+        rt.step_once()
+        assert rt.set_mode("FLIGHT")[0] == 200
+        # Hold up BEFORE arming
+        assert rt.set_flight_control({"client_id": "c1", "up": 1.0})[0] == 409
+        assert rt.arm_request("c1")[0] == 200
+        # Keep holding up throughout arming
+        for _ in range(120):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.set_flight_control({"client_id": "c1", "up": 1.0})
+            rt.step_once()
+        # ArmTakeoffInterlock must hold ground phase & zero throttle until up is released!
+        assert mock.phase == PicoPhase.ACTIVE
+        assert rt.controller.phase == "ground"
+        assert mock.thr_l_pm == 0 and mock.thr_r_pm == 0
+    finally:
+        rt.stop()
+
+
+def test_http_and_sse_endpoints(tmp_path: Path) -> None:
+    cfg = WebConsoleConfig(
+        assets_dir=ASSETS_DIR,
+        sim=True,
+        host="127.0.0.1",
+        port=0,
+        auto_trim_file=str(tmp_path / "auto_trim.json"),
+    )
+    rt = FlightWebRuntime(cfg)
+    rt.start()
+    server = ReusableThreadingHTTPServer(("127.0.0.1", 0), _make_handler(rt))
+    port = server.server_address[1]
+    srv_thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    srv_thread.start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        # Wait for 50 Hz loop to collect >= 8 samples
+        time.sleep(0.25)
+
+        # Static assets
+        with urllib.request.urlopen(base + "/", timeout=3.0) as resp:
+            html = resp.read().decode("utf-8")
+            assert resp.status == 200 and "WonderDuck 6S" in html
+        with urllib.request.urlopen(base + "/styles.css", timeout=3.0) as resp:
+            css = resp.read().decode("utf-8")
+            assert resp.status == 200 and "#F79A2A" in css
+        with urllib.request.urlopen(base + "/app.js", timeout=3.0) as resp:
+            assert resp.status == 200
+
+        # JSON state
+        code, snap = _http_json(base + "/api/state")
+        assert code == 200
+        assert snap["mode"] == "BENCH_SAFE"
+        assert snap["fc"] is not None
+        assert snap["fc"]["imu_ok"] is True
+
+        # SSE stream delivers a valid JSON event frame
+        with urllib.request.urlopen(base + "/api/stream", timeout=3.0) as resp:
+            line = resp.readline().decode("utf-8").strip()
+            assert line.startswith("data: ")
+            frame = json.loads(line[6:])
+            assert frame["mode"] == "BENCH_SAFE"
+
+        # IMU flat check passes on flat MockPicoTransport
+        code, res = _http_json(base + "/api/check/imu", method="POST", payload={"step": "flat"})
+        assert code == 200 and res["ok"] and res["result"]["ok"] is True
+
+        # Config update
+        code, res = _http_json(base + "/api/config", method="POST", payload={"tethered_max_z_m": 0.35})
+        assert code == 200 and abs(res["tethered_max_z_m"] - 0.35) < 1e-6
+
+        # Simulated robotd toggle
+        code, res = _http_json(base + "/api/system/robotd", method="POST", payload={"action": "start"})
+        assert code == 200 and res["robotd"] == "active"
+        code, res = _http_json(base + "/api/system/robotd", method="POST", payload={"action": "stop"})
+        assert code == 200 and res["robotd"] == "inactive"
+
+        pilot = {"client_id": "pilot"}
+        observer = {"client_id": "observer"}
+        assert _http_json(base + "/api/arm", "POST", pilot)[0] == 200
+        assert _http_json(base + "/api/disarm", "POST", observer)[0] == 409
+        assert not _http_json(base + "/api/heartbeat", "POST", pilot)[1]["ok"]
+        sent = _http_json(base + "/api/state")[1]["fc"]["rx_time_s"]
+        assert _http_json(base + "/api/heartbeat", "POST", {**pilot, "rx_time_s": sent})[1]["ok"]
+        assert _http_json(base + "/api/estop", "POST", observer)[1]["fc_confirmed"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        srv_thread.join(timeout=2.0)
+        rt.stop()
+
+
+def test_indoor_safe_mode_tilt_cutoff_kills_edf(tmp_path: Path, monkeypatch) -> None:
+    """In Indoor Safety Mode (default ON), tilting >55 deg for 120 ms cuts EDFs and locks killed."""
+    t_sim = [40.0]
+    rt, mock = _make_runtime(monkeypatch, sim_clock_fn=lambda: t_sim[0], tmp_path=tmp_path)
+    try:
+        rt.step_once()
+        assert rt.indoor_safe_mode is True
+        assert rt.toss_to_hover is False
+        assert rt.set_mode("FLIGHT")[0] == 200
+        assert rt.arm_request("c1")[0] == 200
+        for _ in range(115):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+        assert mock.phase == PicoPhase.ACTIVE
+
+        # Enter airborne hover state and force estimator quat to 62 deg roll (>55 deg limit)
+        rt.controller.phase = "air"
+        half = math.radians(62.0) * 0.5
+        rt.estimator.quat[:] = [math.cos(half), math.sin(half), 0.0, 0.0]
+        mock.accel_mg = (0, int(1000 * math.sin(math.radians(62.0))), int(1000 * math.cos(math.radians(62.0))))
+        for _ in range(6):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+        assert rt.controller.killed is True
+        assert rt.controller.kill_reason == "indoor_tilt_cutoff"
+        assert rt.arm.requested is False
+        assert mock.thr_l_pm == 0 and mock.thr_r_pm == 0
+        assert rt.controller.air_recover is False
+    finally:
+        rt.stop()
+
+
+def test_outdoor_toss_requires_sustained_height_and_braking_margin(tmp_path: Path, monkeypatch) -> None:
+    clock = [50.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    rt, mock = _make_runtime(monkeypatch, sim_clock_fn=time.monotonic, tmp_path=tmp_path)
+
+    def tick(n=1):
+        for _ in range(n):
+            clock[0] += 0.02
+            rt.heartbeat("pilot", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+
+    try:
+        rt.step_once()
+        assert rt.set_mode("FLIGHT")[0] == 200
+        assert rt.update_config({"toss_to_hover": True})[0] == 409
+        mock.vbat_mv = 22200
+        mock.tof_mm = 1200
+        tick(30)
+        settings = {"max_throttle": 0.95, "indoor_safe_mode": False, "toss_to_hover": True}
+        assert rt.update_config(settings)[0] == 409
+        assert rt.indoor_safe_mode and not rt.toss_to_hover
+
+        mock.vbat_mv = 24800
+        mock.tof_mm = 4200
+        tick()
+        assert rt.update_config(settings)[0] == 409
+        tick(70)
+        assert rt.update_config(settings)[0] == 200
+        assert rt.arm_request("pilot")[0] == 200
+        tick(120)
+        assert mock.phase == PicoPhase.ACTIVE
+        assert mock.thr_l_pm == mock.thr_r_pm == 0
+        assert rt.trigger_takeoff("pilot", 1, rt.pico.last_telemetry.rx_time_s)[0] == 409
+        assert rt.set_flight_control({"client_id": "pilot", "up": 1.0})[0] == 409
+        assert 1.2 < rt.get_snapshot()["safety"]["toss_required_clearance_m"] < 4.1
+
+        mock.accel_mg = (0, 0, 0)
+        for i in range(1, 13):
+            mock.tof_mm = round(4200 - 4905 * (0.02*i)**2)
+            tick()
+            if i < 12:
+                assert mock.thr_l_pm == mock.thr_r_pm == 0
+        assert rt.controller.phase == "air"
+        assert rt.get_snapshot()["state"]["ctrl_submode"] == "toss_brake"
+        thrust = rt.cal.throttle_to_force(mock.thr_l_pm / 1000, "L", 24.8)
+        thrust += rt.cal.throttle_to_force(mock.thr_r_pm / 1000, "R", 24.8)
+        assert thrust > rt.controller.weight
+        assert not rt.toss_to_hover
+    finally:
+        rt.stop()
+
+
+def test_estop_reports_503_unconfirmed_when_i2c_fails(tmp_path: Path, monkeypatch) -> None:
+    """Audit #4: Web E-STOP MUST NOT report 200 OK when I2C communication to F405 fails."""
+    t_sim = [60.0]
+    rt, mock = _make_runtime(monkeypatch, sim_clock_fn=lambda: t_sim[0], tmp_path=tmp_path)
+    try:
+        rt.step_once()
+        assert rt.set_mode("FLIGHT")[0] == 200
+        assert rt.arm_request("c1")[0] == 200
+        for _ in range(115):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+        assert mock.phase == PicoPhase.ACTIVE
+
+        # Inject hard I2C bus failure during E-STOP
+        orig_write = mock.write
+
+        def _failing_write(_addr: int, _data: bytes) -> None:
+            raise OSError("I2C bus detached")
+
+        mock.write = _failing_write  # type: ignore[method-assign]
+        code, res = rt.estop()
+        assert code == 503
+        assert res["ok"] is False
+        assert res["host_killed"] is True
+        assert res["fc_confirmed"] is False
+        assert rt.controller.killed is True
+        assert rt.arm.requested is False
+        snap = rt.get_snapshot()
+        assert snap["estop_unconfirmed"] is True
+        assert "I2C" in snap["estop_error"] or "急停" in snap["estop_error"]
+
+        # Restore I2C and retry E-STOP -> F405 confirms IDLE/LOCKED
+        mock.write = orig_write  # type: ignore[method-assign]
+        code2, res2 = rt.estop()
+        assert code2 == 200
+        assert res2["ok"] is True
+        assert res2["fc_confirmed"] is True
+        assert mock.phase in (PicoPhase.IDLE, PicoPhase.LOCKED)
+        assert rt.get_snapshot()["estop_unconfirmed"] is False
+    finally:
+        rt.stop()
+
+
+def test_leg_servo_serial_fault_triggers_autoland_without_midair_cut(tmp_path: Path, monkeypatch) -> None:
+    """Audit #8: Leg servo serial error mid-flight triggers smooth AutoLand instead of cutting EDFs."""
+    t_sim = [70.0]
+    rt, mock = _make_runtime(monkeypatch, sim_clock_fn=lambda: t_sim[0], tmp_path=tmp_path)
+
+    class _BrokenServoBus:
+        def read_feedback(self):
+            raise OSError("ttyS3 disconnected mid-flight")
+
+        def write_targets_14(self, _targets):
+            raise OSError("ttyS3 disconnected mid-flight")
+
+        def close(self):
+            pass
+
+    try:
+        rt.step_once()
+        assert rt.set_mode("FLIGHT")[0] == 200
+        assert rt.arm_request("c1")[0] == 200
+        for _ in range(115):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+        assert mock.phase == PicoPhase.ACTIVE
+
+        # Simulate airborne hover at 0.45 m and inject leg serial disconnection
+        rt.controller.phase = "air"
+        rt.controller.z = 0.45
+        rt.estimator.pos[2] = 0.45
+        rt.estimator.grounded_est = False
+        mock.tof_mm = 450
+        rt.servos = _BrokenServoBus()  # type: ignore[assignment]
+        for _ in range(8):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+
+        # Must stay alive (NOT killed / NOT mid-air motor cut) and enter smooth AutoLand!
+        assert rt.controller.killed is False
+        assert rt.controller.auto_land is True
+        assert mock.phase == PicoPhase.ACTIVE
+        assert mock.thr_l_pm > 0 and mock.thr_r_pm > 0
+    finally:
+        rt.servos = None
+        rt.stop()
+
+
+def test_reaudit_estop_stale_frame_and_auto_tilt_unconfirmed(tmp_path: Path, monkeypatch) -> None:
+    """Re-Audit #5: Auto tilt cutoff checks FC stop ACK; stale pre-ESTOP IDLE never clears alert; set_mode blocked while killed."""
+    t_sim = [80.0]
+    rt, mock = _make_runtime(monkeypatch, sim_clock_fn=lambda: t_sim[0], tmp_path=tmp_path)
+    try:
+        rt.step_once()
+        assert rt.set_mode("FLIGHT")[0] == 200
+        assert rt.arm_request("c1")[0] == 200
+        for _ in range(115):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+        assert mock.phase == PicoPhase.ACTIVE
+
+        # Enter air and inject BOTH >60 deg tilt AND hard I2C failure before cutoff fires
+        rt.controller.phase = "air"
+        half = math.radians(62.0) * 0.5
+        rt.estimator.quat[:] = [math.cos(half), math.sin(half), 0.0, 0.0]
+        mock.accel_mg = (0, int(1000 * math.sin(math.radians(62.0))), int(1000 * math.cos(math.radians(62.0))))
+        for _ in range(5):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+        assert rt.controller.killed is False  # 5 ticks < 6-tick debounce
+
+        orig_write = mock.write
+
+        def _failing_write(_addr: int, _data: bytes) -> None:
+            raise OSError("I2C detached right on tilt cutoff")
+
+        mock.write = _failing_write  # type: ignore[method-assign]
+        t_sim[0] += 0.02
+        rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+        rt.step_once()  # 6th tick triggers indoor_tilt_cutoff -> tries _confirm_fc_stop_locked -> fails!
+        assert rt.controller.killed is True
+        assert rt.get_snapshot()["estop_unconfirmed"] is True
+
+        # set_mode MUST be rejected while killed (cannot silently clear E-STOP!)
+        code_m, _ = rt.set_mode("BENCH_SAFE")
+        assert code_m == 409
+        assert rt.controller.killed is True
+
+        # Inject a STALE IDLE telemetry frame stamped BEFORE _estop_issued_at_s -> MUST NOT clear estop_unconfirmed!
+        from dataclasses import replace
+        stale_idle = replace(
+            rt.pico.last_telemetry,
+            phase=PicoPhase.IDLE,
+            rx_time_s=rt._estop_issued_at_s - 0.05,
+        )
+        rt.pico.last_telemetry = stale_idle
+        rt._refresh_snapshot_locked(stale_idle, None, time.monotonic())
+        assert rt.get_snapshot()["estop_unconfirmed"] is True
+
+        # Restore I2C -> next step sends IDLE and reads fresh post-ESTOP IDLE -> clears estop_unconfirmed!
+        mock.write = orig_write  # type: ignore[method-assign]
+        rt.step_once()  # sends IDLE on step_once
+        rt.step_once()  # reads back fresh IDLE with rx_time_s >= _estop_issued_at_s
+        assert rt.get_snapshot()["estop_unconfirmed"] is False
+    finally:
+        rt.stop()
+
+
+def test_reaudit_duplicate_arm_countdown_gate_and_autotrim_lock(tmp_path: Path, monkeypatch) -> None:
+    """Re-Audit #4/#5/#8: Duplicate arm blocked in flight; countdown ToF loss aborts; auto-trim reset blocked while armed."""
+    t_sim = [90.0]
+    rt, mock = _make_runtime(monkeypatch, sim_clock_fn=lambda: t_sim[0], tmp_path=tmp_path)
+    try:
+        rt.step_once()
+        assert rt.set_mode("FLIGHT")[0] == 200
+
+        # 21.2 V (< 21.6 V MIN_FLIGHT_VBAT_V) rejected; 21.8 V accepted
+        mock.vbat_mv = 21200
+        rt.step_once()
+        assert rt.arm_request("c1")[0] == 409
+        mock.vbat_mv = 21800
+        rt.step_once()
+
+        # Max throttle quantization: 0.94 -> 0.90
+        code_c, res_c = rt.update_config({"max_throttle": 0.94})
+        assert code_c == 200 and abs(res_c["max_throttle"] - 0.90) < 1e-6
+        assert abs(rt.max_throttle - 0.90) < 1e-6
+
+        # 21.8 V passes the voltage check but this 90% cap cannot sustain the required reserve.
+        code, result = rt.arm_request("c1")
+        assert code == 409 and "推重比" in result["error"]
+        assert rt.update_config({"max_throttle": 0.95})[0] == 200
+
+        # Arm -> enters ARMING; duplicate arm returns 409; auto-trim reset returns 409
+        assert rt.arm_request("c1")[0] == 200
+        t_sim[0] += 0.02
+        rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+        rt.step_once()
+        assert rt.arm_request("c1")[0] == 409
+        assert rt.auto_trim_action("reset")[0] == 409
+
+        # Drop ToF mid-countdown -> continuous pre-arm gate immediately aborts arming!
+        mock.tof_mm = 0
+        rt._last_tof_valid_s = -1e9
+        t_sim[0] += 0.02
+        rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+        rt.step_once()
+        assert rt.arm.requested is False
+
+        # Restore ToF, arm to ACTIVE, then drop VBAT below 21.6V before takeoff -> trigger_takeoff rejected & disarms!
+        mock.tof_mm = 70
+        rt.step_once()
+        assert rt.arm_request("c1")[0] == 200
+        for _ in range(115):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+        assert mock.phase == PicoPhase.ACTIVE
+        mock.vbat_mv = 20800
+        t_sim[0] += 0.02
+        rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+        rt.step_once()
+        assert rt.trigger_takeoff("c1", 1, rt.pico.last_telemetry.rx_time_s)[0] == 409
+        assert rt.arm.requested is False
+
+        # On ground & disarmed -> auto-trim reset succeeds
+        assert rt.auto_trim_action("reset")[0] == 200
+    finally:
+        rt.stop()
+
+
+def test_reaudit_single_owner_lease_spectator_cannot_keep_heartbeat_alive(tmp_path: Path, monkeypatch) -> None:
+    """Re-Audit #6: Spectator browser tab CANNOT renew pilot heartbeat or hijack flight controls while armed."""
+    t_sim = [100.0]
+    rt, mock = _make_runtime(monkeypatch, sim_clock_fn=lambda: t_sim[0], tmp_path=tmp_path)
+    try:
+        rt.step_once()
+        assert rt.set_mode("FLIGHT")[0] == 200
+        assert rt.arm_request("pilot1")[0] == 200
+        for _ in range(115):
+            t_sim[0] += 0.02
+            hb = rt.heartbeat("pilot1", rt.get_snapshot()["fc"]["rx_time_s"])
+            assert hb["owner"] is True
+            rt.step_once()
+        assert mock.phase == PicoPhase.ACTIVE
+
+        # Enter airborne hover
+        rt.controller.phase = "air"
+        rt.controller.z = 0.35
+        rt.estimator.pos[2] = 0.35
+        rt.estimator.grounded_est = False
+
+        # Spectator tab tries to heartbeat & climb -> rejected and MUST NOT refresh last_heartbeat_s!
+        prev_hb = rt.last_heartbeat_s
+        hb_spec = rt.heartbeat("spectator2", rt.get_snapshot()["fc"]["rx_time_s"])
+        assert hb_spec["owner"] is False
+        assert rt.last_heartbeat_s == prev_hb
+        assert rt.set_flight_control({"client_id": "spectator2", "up": 1.0})[0] == 409
+        assert rt.trigger_takeoff("spectator2", 1, rt.pico.last_telemetry.rx_time_s)[0] == 409
+
+        # Pilot drops off (>0.70s) while spectator keeps heartbeating -> watchdog MUST still trigger AutoLand!
+        rt.last_heartbeat_s = time.monotonic() - 1.0
+        rt.heartbeat("spectator2", rt.get_snapshot()["fc"]["rx_time_s"])
+        t_sim[0] += 0.02
+        rt.step_once()
+        assert rt.controller.auto_land is True
+        assert rt.controller.fault_forced_land is True
+    finally:
+        rt.stop()
+
+
+def test_reaudit_web_servo_write_only_and_silent_bus_fault_uncancellable(tmp_path: Path, monkeypatch) -> None:
+    """Re-Audit #7: Write-only servo OSError AND silent bus (ok_mask all False) both trigger uncancellable AutoLand."""
+    import numpy as np
+    from wonderduck_flight.constants import HOME_POSE_15
+    from wonderduck_flight.hw_wonderduck import ServoFeedback15
+
+    for fault_kind in ("write_only", "silent_ok_mask"):
+        t_sim = [110.0]
+        rt, mock = _make_runtime(monkeypatch, sim_clock_fn=lambda: t_sim[0], tmp_path=tmp_path)
+
+        class _PartialFaultBus:
+            def read_feedback(self):
+                ok_arr = np.ones(15, dtype=bool) if fault_kind == "write_only" else np.zeros(15, dtype=bool)
+                return ServoFeedback15(
+                    positions_15=HOME_POSE_15.copy(),
+                    velocities_15=np.zeros(15, dtype=np.float64),
+                    volts_15=np.full(15, 7.4, dtype=np.float64),
+                    temps_c_15=np.full(15, 32.0, dtype=np.float64),
+                    ok_mask=ok_arr,
+                )
+
+            def write_targets_14(self, _targets):
+                if fault_kind == "write_only":
+                    raise OSError("ttyS3 TX broken while RX still returns")
+
+            def close(self):
+                pass
+
+        try:
+            rt.step_once()
+            assert rt.set_mode("FLIGHT")[0] == 200
+            assert rt.arm_request("c1")[0] == 200
+            for _ in range(115):
+                t_sim[0] += 0.02
+                rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+                rt.step_once()
+            assert mock.phase == PicoPhase.ACTIVE
+
+            rt.controller.phase = "air"
+            rt.controller.z = 0.45
+            rt.estimator.pos[2] = 0.45
+            rt.estimator.grounded_est = False
+            mock.tof_mm = 450
+            rt.servos = _PartialFaultBus()  # type: ignore[assignment]
+            # Even while pilot holds up=1.0 continuously, fault AutoLand MUST engage and CANNOT be cancelled!
+            for _ in range(10):
+                t_sim[0] += 0.02
+                rt.set_flight_control({"client_id": "c1", "up": 1.0})
+                rt.step_once()
+
+            assert rt.controller.killed is False
+            assert rt.controller.auto_land is True
+            assert rt.controller.fault_forced_land is True
+            assert mock.thr_l_pm > 0 and mock.thr_r_pm > 0
+        finally:
+            rt.servos = None
+            rt.stop()
+
+
+@pytest.fixture
+def console(tmp_path, monkeypatch):
+    clock = [120.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    rt, mock = _make_runtime(monkeypatch, time.monotonic, tmp_path)
+
+    def ticks(count=1, pilot=True):
+        for _ in range(count):
+            clock[0] += 0.02
+            if pilot:
+                rt.heartbeat("pilot", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
+
+    rt.step_once()
+    yield rt, mock, ticks
+    rt.stop()
+
+
+def _arm_flight(rt, mock, ticks):
+    assert rt.set_mode("FLIGHT")[0] == 200
+    ticks(2)
+    assert rt.arm_request("pilot")[0] == 200
+    ticks(115)
+    assert mock.phase == PicoPhase.ACTIVE
+
+
+def _hover(rt, mock, ticks):
+    _arm_flight(rt, mock, ticks)
+    assert rt.trigger_takeoff("pilot", 1, rt.pico.last_telemetry.rx_time_s)[0] == 200
+    ticks(3)
+    mock.tof_mm = 207
+    ticks(45)
+    assert rt.controller.phase == "air" and mock.thr_l_pm > 0
+
+
+def test_repeated_takeoff_or_disarm_in_air_keeps_flight_active(console):
+    rt, mock, ticks = console
+    _hover(rt, mock, ticks)
+    mock.vbat_mv = 21200
+    ticks()
+    assert rt.trigger_takeoff("pilot", 1, rt.pico.last_telemetry.rx_time_s)[0] == 409
+    assert rt.disarm_request("pilot")[0] == 409
+    assert rt.reset_estop()[0] == 409
+    ticks()
+    assert rt.arm.requested and mock.phase == PicoPhase.ACTIVE
+    assert mock.thr_l_pm > 0 and mock.thr_r_pm > 0
+
+
+def test_only_pilot_can_adjust_ceiling_land_and_disarm(console):
+    rt, mock, ticks = console
+    _arm_flight(rt, mock, ticks)
+    assert rt.disarm_request("observer")[0] == 409
+    assert rt.disarm_request(None)[0] == 409
+    assert rt.update_config({"client_id": "observer", "tethered_max_z_m": 1.5})[0] == 409
+    assert rt.tethered_max_z_m == 0.25
+    assert rt.update_config({"client_id": "pilot", "tethered_max_z_m": 0.30})[0] == 200
+    rt.controller.phase = "air"
+    assert rt.trigger_autoland("observer")[0] == 409
+    assert not rt._pending_autoland
+    assert rt.trigger_autoland("pilot")[0] == 200
+    assert rt._pending_autoland
+    assert rt.estop()[0] == 200
+    assert mock.phase == PicoPhase.IDLE
+
+
+def test_stale_telemetry_and_hold_do_not_renew_the_pilot_lease(console):
+    rt, mock, ticks = console
+    _hover(rt, mock, ticks)
+    stale_frame = rt.get_snapshot()["fc"]["rx_time_s"]
+    assert not rt.heartbeat("pilot", None)["ok"]
+    for _ in range(9):
+        rt.set_flight_control({"client_id": "pilot", "up": 1.0})
+        rt.heartbeat("pilot", stale_frame)
+        ticks(5, pilot=False)
+    assert rt.last_heartbeat_s == stale_frame
+    assert rt._heartbeat_tripped and rt.controller.fault_forced_land
+    ticks(2)
+    assert rt._heartbeat_tripped and rt.controller.fault_forced_land
+
+
+def test_disarm_ack_requires_fresh_stopped_telemetry(console, monkeypatch):
+    rt, mock, ticks = console
+    _arm_flight(rt, mock, ticks)
+
+    def offline(*_):
+        raise OSError("I2C detached")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mock, "write", offline)
+        code, result = rt.disarm_request("pilot")
+        assert code == 503 and not result["fc_confirmed"]
+        assert rt.get_snapshot()["estop_unconfirmed"] and not rt.controller.killed
+        assert rt.arm_request("pilot")[0] == 409
+        assert rt.reset_estop()[0] == 409
+    ticks(2)
+    assert mock.phase == PicoPhase.IDLE
+    assert not rt.get_snapshot()["estop_unconfirmed"]
+    assert rt.arm_request("pilot")[0] == 200
+    ticks(110)
+    code, result = rt.disarm_request("pilot")
+    assert code == 200 and result["fc_confirmed"] and result["phase"] == "IDLE"
+    assert not rt.get_snapshot()["killed"]
+
+
+def test_tilt_off_center_and_missing_leg_prevent_launch(console):
+    rt, mock, ticks = console
+    _arm_flight(rt, mock, ticks)
+    mock.tilt_l_ddeg = 300
+    ticks()
+    code, result = rt.trigger_takeoff("pilot", 1, rt.pico.last_telemetry.rx_time_s)
+    assert code == 409 and "回中" in result["error"]
+    ticks(2)
+    assert not rt.arm.requested and mock.thr_l_pm == 0
+
+    import numpy as np
+    from wonderduck_flight.constants import HOME_POSE_15
+    from wonderduck_flight.hw_wonderduck import ServoFeedback15
+
+    class MissingLeg:
+        def read_feedback(self):
+            ok = np.ones(15, dtype=bool)
+            ok[:5] = False
+            return ServoFeedback15(HOME_POSE_15.copy(), np.zeros(15), np.full(15, 7.4), np.full(15, 30), ok)
+
+        def write_targets_14(self, _):
+            pass
+
+        def close(self):
+            pass
+
+    rt.servos = MissingLeg()
+    ticks(6)
+    code, result = rt.arm_request("pilot")
+    assert code == 409 and "双腿" in result["error"]
+    assert mock.thr_l_pm == mock.thr_r_pm == 0
+
+
+def test_low_battery_lock_requires_explicit_ground_swap(console):
+    rt, mock, ticks = console
+    _hover(rt, mock, ticks)
+    mock.vbat_mv = 19800
+    ticks(12)
+    assert rt.controller.vbat_forced_land
+    mock.tof_mm = 68
+    ticks(55)
+    assert rt.controller.vbat_landed_lock and not rt.arm.requested
+    assert rt.confirm_battery_swap()[0] == 409
+    mock.vbat_mv = 24800
+    ticks(8)
+    assert rt.arm_request("pilot")[0] == 409
+    assert rt.set_mode("BENCH_SAFE")[0] == 200
+    ticks(2)
+    assert rt.arm_request("pilot")[0] == 409
+    code, result = rt.confirm_battery_swap()
+    assert code == 200 and result["ok"]
+    assert not rt.arm.requested
+    assert rt.arm_request("pilot")[0] == 200
+
+
+def test_lost_range_hands_control_to_f405_without_idle_or_resume(console):
+    rt, mock, ticks = console
+    _hover(rt, mock, ticks)
+    mock.tof_mm = 0
+    ticks(40)
+    assert rt.controller.fc_handoff
+    assert mock.phase == PicoPhase.FAILSAFE
+    assert mock.thr_l_pm > 0 and mock.thr_r_pm > 0
+    last_rx = mock.last_rx
+    mock.tof_mm = 207
+    ticks(4)
+    assert mock.last_rx == last_rx and rt.controller.fc_handoff
+    assert rt.estop()[0] == 200
+    assert mock.phase == PicoPhase.IDLE
+
+
+def test_stalled_bench_sweep_cannot_pass(console):
+    rt, mock, ticks = console
+    assert rt.arm_request("pilot")[0] == 200
+    ticks(115)
+    assert rt.set_bench_control({"client_id": "pilot", "start_sweep": True})[0] == 200
+    for _ in range(45):
+        mock.tilt_l_ddeg = 0
+        ticks()
+    assert not rt.arm.requested and mock.phase == PicoPhase.IDLE
+    assert not rt.get_snapshot()["bench"]["sweep_active"]
+    assert any("自检中止" in evt["msg"] for evt in rt.get_snapshot()["events"])
+
+
+def test_toss_voltage_change_during_arming_aborts_before_release(console):
+    rt, mock, ticks = console
+    assert rt.set_mode("FLIGHT")[0] == 200
+    mock.tof_mm = 4200
+    mock.vbat_mv = 24800
+    ticks(80)
+    assert rt.update_config({"indoor_safe_mode": False, "toss_to_hover": True})[0] == 200
+    assert rt.arm_request("pilot")[0] == 200
+    ticks(35)
+    mock.vbat_mv = 22200
+    ticks()
+    assert not rt.arm.requested
+    assert mock.phase == PicoPhase.IDLE
+
+
+def test_overrides_cannot_bypass_first_thrust_gate(console):
+    rt, mock, ticks = console
+    assert rt.update_config({"allow_no_tof": True, "allow_no_vbat": True})[0] == 200
+    mock.vbat_mv = 0
+    mock.tof_mm = 0
+    _arm_flight(rt, mock, ticks)
+    assert rt.trigger_takeoff("pilot", 1, rt.pico.last_telemetry.rx_time_s)[0] == 409
+    ticks(2)
+    assert mock.phase == PicoPhase.IDLE and mock.thr_l_pm == mock.thr_r_pm == 0
+
+
+def test_successful_bench_sweep_finishes_centered(console):
+    rt, mock, ticks = console
+    assert rt.arm_request("pilot")[0] == 200
+    ticks(115)
+    assert rt.set_bench_control({"client_id": "pilot", "start_sweep": True})[0] == 200
+    ticks(150)
+    assert not rt.get_snapshot()["bench"]["sweep_active"]
+    assert mock.tilt_l_ddeg == mock.tilt_r_ddeg == 0
+    assert mock.phase == PicoPhase.ACTIVE
+    assert any("自检通过" in evt["msg"] for evt in rt.get_snapshot()["events"])
+
+def test_control_order_and_late_launch(console):
+    rt, mock, ticks = console
+    _arm_flight(rt, mock, ticks)
+    stamp = rt.pico.last_telemetry.rx_time_s
+    release = dict(client_id="pilot", seq=2, rx_time_s=stamp, up=0)
+    assert rt.set_flight_control(release)[0] == 200
+    assert rt.set_flight_control(dict(release, seq=1, up=1))[0] == 409
+    assert rt.trigger_takeoff("pilot", 1, stamp)[0] == 409
+    ticks(25, pilot=False)
+    assert rt.trigger_takeoff("pilot", 3, stamp)[0] == 409
+    assert rt.set_flight_control(dict(release, seq=4, up=1, rx_time_s=rt.pico.last_telemetry.rx_time_s))[0] == 409
+    ticks(1)
+    assert mock.thr_l_pm == mock.thr_r_pm == 0
+
+
+def test_failed_read_cancels_queued_takeoff(console, monkeypatch):
+    rt, mock, ticks = console
+    _arm_flight(rt, mock, ticks)
+    assert rt.trigger_takeoff("pilot", 1, rt.pico.last_telemetry.rx_time_s)[0] == 200
+
+    def failed(*args):
+        raise OSError("telemetry unavailable")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(mock, "read", failed)
+        ticks()
+    ticks(10)
+    assert not rt.arm.requested and rt.controller.phase == "ground"
+    assert mock.thr_l_pm == mock.thr_r_pm == 0
+
+
+def test_stop_and_restart_leave_f405_in_control(console):
+    rt, mock, ticks = console
+    _hover(rt, mock, ticks)
+    rt.stop()
+    assert mock.phase == PicoPhase.ACTIVE and mock.thr_l_pm > 0
+    last_rx = mock.last_rx
+    mock.now_fn = lambda: last_rx + 2.0
+    new = FlightWebRuntime(rt.cfg, transport=mock)
+    new.step_once()
+    assert mock.phase == PicoPhase.FAILSAFE and new.pico.inherited_flight
+    assert new.disarm_request("pilot")[0] == 409
+    assert new.set_mode("BENCH_SAFE")[0] == 409
+    assert new.arm_request("pilot")[0] == 409
+    assert mock.last_rx == last_rx
+    assert new.estop()[0] == 200
+    assert mock.thr_l_pm == mock.thr_r_pm == 0
+    new.stop()
+
+
+def test_bench_firmware_cannot_arm_flight(console, monkeypatch):
+    from dataclasses import replace
+
+    rt, mock, ticks = console
+    frame = replace(rt.pico.last_telemetry, bench_only=True)
+    monkeypatch.setattr(rt.pico, "last_telemetry", frame)
+    assert rt.set_mode("FLIGHT")[0] == 409
+    assert not rt._evaluate_prearm_locked(frame, time.monotonic())["can_arm_flight"]
+
+
+def test_launch_requires_stable_home_height(console):
+    rt, mock, ticks = console
+    _arm_flight(rt, mock, ticks)
+    mock.tof_mm = 170
+    ticks(10)
+    assert rt.trigger_takeoff("pilot", 1, rt.pico.last_telemetry.rx_time_s)[0] == 409
+    assert not rt.arm.requested and mock.thr_l_pm == mock.thr_r_pm == 0

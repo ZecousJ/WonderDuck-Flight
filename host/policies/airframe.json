@@ -1,0 +1,23 @@
+{
+  "variant": "T7-PETG-v2-21700",
+  "motor": "iFlight XING2 2809 1250KV",
+  "prop": "Gemfan 7040",
+  "battery": "6S1P 21700 (EVE 40PL/50PL)",
+  "petg_mass_kg": 2.5186084508608335,
+  "solid_mass_kg": 2.802043713473524,
+  "petg_com_m": [
+    -0.05060295692154424,
+    -7.12460767446167e-05,
+    0.04472550621034673
+  ],
+  "pivot_m": [
+    -0.0505229557325565,
+    0.19,
+    0.095
+  ],
+  "prop_z_m": 0.17845,
+  "bench_peak_n": 20.52252,
+  "flight_cap_peak_n": 19.496394,
+  "spool_tau_s": 0.055,
+  "peak_current_per_motor_a": 30.36
+}

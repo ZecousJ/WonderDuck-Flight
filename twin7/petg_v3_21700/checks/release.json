@@ -1,0 +1,180 @@
+{
+  "ready_for_sampling": true,
+  "neck_installed": true,
+  "neck_study_passed": true,
+  "main_model": "three ST3 mounts and two removable neck ears",
+  "vertical_TWR_at_45deg_45A": [
+    0.9013742268011268,
+    0.8906310655030881,
+    0.8078654685476292,
+    0.7992250013281618
+  ],
+  "neck": {
+    "screws": {
+      "fixing_neck_L_top": {
+        "tip_abs_y_mm": 15.64,
+        "length_mm": 8.0,
+        "entry_abs_y_mm": 17.541,
+        "engagement_mm": 1.901,
+        "reference": "mirrored right horn estimate",
+        "moving_case_gap_mm": 2.02724
+      },
+      "fixing_neck_L_rear": {
+        "tip_abs_y_mm": 15.64,
+        "length_mm": 8.0,
+        "entry_abs_y_mm": 17.541,
+        "engagement_mm": 1.901,
+        "reference": "mirrored right horn estimate",
+        "moving_case_gap_mm": 1.99432
+      },
+      "fixing_neck_R_top": {
+        "tip_abs_y_mm": 15.64,
+        "length_mm": 8.0,
+        "entry_abs_y_mm": 17.541,
+        "engagement_mm": 1.901,
+        "reference": "OEM right horn",
+        "moving_case_gap_mm": 0.509
+      },
+      "fixing_neck_R_rear": {
+        "tip_abs_y_mm": 15.64,
+        "length_mm": 8.0,
+        "entry_abs_y_mm": 17.541,
+        "engagement_mm": 1.901,
+        "reference": "OEM right horn",
+        "moving_case_gap_mm": 0.509
+      }
+    },
+    "plate_gap_mm": {
+      "L": 0.201,
+      "R": 0.206
+    },
+    "insertion_hits": {},
+    "driver_hits": [],
+    "home_hits": [],
+    "poses": 123,
+    "pose_hits": [],
+    "center_ligament_mm": {
+      "fixing_neck_L_top": 1.7298,
+      "fixing_neck_L_rear": 1.6751,
+      "fixing_neck_R_top": 3.8798,
+      "fixing_neck_R_rear": 3.8251
+    }
+  },
+  "print_count": 33,
+  "reused_count": 0,
+  "upper_ST3": {
+    "L": {
+      "required_inner_mm": 1.1,
+      "inner_mm": 1.1205,
+      "channel_roof_mm": null
+    },
+    "R": {
+      "required_inner_mm": 1.1,
+      "inner_mm": 1.1305,
+      "channel_roof_mm": null
+    }
+  },
+  "motor_sweeps_mm3": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "wago_continuous_mm": 0.3537,
+  "window_clearances_mm": {
+    "07_controller_lower": {
+      "plug_sweep": 1.807545651274081,
+      "cy_12p6x6p6_sweep": 0.47000495791436947,
+      "lead_exit_sweep": 8.232814560861613,
+      "installed_lead": 5.2014519261628145
+    },
+    "08_controller_lid": {
+      "plug_sweep": 5.200000014156104,
+      "cy_12p6x6p6_sweep": 4.100000493973494,
+      "lead_exit_sweep": 1.4320630738183717,
+      "installed_lead": 1.432063073818377
+    }
+  },
+  "usb_c": {
+    "poses": 300,
+    "usable_poses": 207,
+    "stock_mm": 196.0,
+    "diameter_mm": 3.0,
+    "pitch_limit_deg": 27.5,
+    "min_chord_reserve_mm": 47.04588300631315,
+    "min_bend_mm": 10.580151349368268,
+    "min_gap_mm": 0.2329,
+    "colliding_poses": 0,
+    "max_length_error_mm": 0.1316820095361777,
+    "head_blocked": {
+      "upright": 0,
+      "home": 0,
+      "pitch_limit": 18,
+      "beyond_limit": 75
+    },
+    "failures": [],
+    "not_covered": "Twist, friction, cable set and fatigue are not simulated.",
+    "passed": true
+  },
+  "firmware_deg": {
+    "home_abs_yaw_at_roll17": 120,
+    "home_abs_roll_at_yaw120": 17,
+    "head_pitch_neck20_yaw0_roll0": 30.7,
+    "pitch_limit": 27.5,
+    "pitch_limit_abs_yaw_at_roll0": 120,
+    "pitch_limit_abs_yaw_at_roll17": 51.3
+  },
+  "head_gate": "Poses within the firmware pitch stop. v2 also gated 45 deg pitch, which stays unreachable.",
+  "beyond_stop": [
+    {
+      "angles": [
+        45,
+        20,
+        0,
+        0,
+        0
+      ],
+      "hits": [
+        "07_controller_lower",
+        "08_controller_lid",
+        "DuPont 3P",
+        "MX1.25 • plug",
+        "TTL_G → busTTL_G",
+        "TTL_R → busTTL_T",
+        "TTL_T → busTTL_R",
+        "crimp window.021",
+        "flowG → OF0",
+        "flowR → OF3",
+        "flowT → OF2",
+        "flowV → OF1",
+        "latch",
+        "mx0 → split0",
+        "mx1 → split1",
+        "mx2 → split2",
+        "s1 → Ljr20",
+        "s2 → Rjr20",
+        "fixing_bus_-1_-1",
+        "fixing_fc_1_-1"
+      ]
+    }
+  ],
+  "installed_layer_MPa": {
+    "hover_vertical": 4.5868039966920735,
+    "full_thrust_vertical": 8.809730511992672,
+    "full_thrust_fwd45": 5.33058878158011,
+    "full_thrust_aft45": 9.004325554118793,
+    "shock_2p5g": 11.40798037347729,
+    "landing_2p5g": 9.998292583693292
+  },
+  "phase_skin_mm": 1.3061605170616124,
+  "phase_length_error_mm": 0.0397530485611739,
+  "fc_supply_mm": 0.659917669012556,
+  "min_thread_protrusion_mm": 0.6,
+  "adhesive_joints": [],
+  "custom_nonstandard_parts": [],
+  "blockers": []
+}

@@ -1,0 +1,931 @@
+{
+  "custom_nonstandard_parts": [],
+  "adhesive_joints": [],
+  "oem_shoulder": "原机肩部 6 颗自攻钉无需拆卸、官方肩壳完整保留。六孔均不使用。",
+  "anti_sway": "可选 1 mm 无背胶硅胶或 EVA 薄垫，机械夹持。护颊各留一个 15 mm 织带槽。",
+  "standard_parts": [
+    {
+      "id": "neck",
+      "spec": "DIN 912 M2×8",
+      "quantity": 4,
+      "parts": [
+        "fixing_neck_L_top",
+        "fixing_neck_L_rear",
+        "fixing_neck_R_top",
+        "fixing_neck_R_rear"
+      ]
+    },
+    {
+      "id": "front",
+      "spec": "DIN 912 M3×14",
+      "quantity": 2,
+      "parts": [
+        "fixing_front_L",
+        "fixing_front_R"
+      ]
+    },
+    {
+      "id": "front_nuts",
+      "spec": "DIN 934 M3",
+      "quantity": 2,
+      "parts": [
+        "nut_front_L",
+        "nut_front_R"
+      ]
+    },
+    {
+      "id": "motor_screws",
+      "spec": "DIN 912 M3×10 电机圆柱头内六角，直接落座",
+      "quantity": 8,
+      "parts": [
+        "T7_mount_L0",
+        "T7_mount_L1",
+        "T7_mount_L2",
+        "T7_mount_L3",
+        "T7_mount_R0",
+        "T7_mount_R1",
+        "T7_mount_R2",
+        "T7_mount_R3"
+      ]
+    },
+    {
+      "id": "carrier",
+      "spec": "舵机座 DIN 912 M3×12",
+      "quantity": 4,
+      "parts": [
+        "fixing_carrier_L_0",
+        "fixing_carrier_L_1",
+        "fixing_carrier_R_0",
+        "fixing_carrier_R_1"
+      ]
+    },
+    {
+      "id": "mtf",
+      "spec": "光流防脱，黑色 2.5 mm 尼龙扎带",
+      "quantity": 1,
+      "parts": [
+        "MTF_strap"
+      ]
+    },
+    {
+      "id": "bay",
+      "spec": "03 对 11，DIN 7991 M3×10，90°，头径 ≤ Ø6.0，勿买 ISO 10642",
+      "quantity": 4,
+      "parts": [
+        "fixing_bay_-11_-18",
+        "fixing_bay_-11_13",
+        "fixing_bay_11_-18",
+        "fixing_bay_11_13"
+      ]
+    },
+    {
+      "id": "skid",
+      "spec": "后防撞架 M3×35 圆柱头内六角",
+      "quantity": 4,
+      "parts": [
+        "fixing_skid_L_84",
+        "fixing_skid_L_111",
+        "fixing_skid_R_84",
+        "fixing_skid_R_111"
+      ]
+    },
+    {
+      "id": "wago",
+      "spec": "WAGO 221-413 三位接线端子，沿用",
+      "quantity": 4,
+      "parts": [
+        "WAGO_221_413_A",
+        "WAGO_221_413_B",
+        "WAGO_221_413_C",
+        "WAGO_221_413_+"
+      ]
+    },
+    {
+      "id": "wago_screws",
+      "spec": "WAGO 压条 M3×12 圆柱头内六角",
+      "quantity": 2,
+      "parts": [
+        "fixing_wago_0",
+        "fixing_wago_1"
+      ]
+    },
+    {
+      "id": "wago_nuts",
+      "spec": "WAGO 压条 DIN 934 M3，03 立柱六角窝",
+      "quantity": 2,
+      "parts": [
+        "nut_wago_0",
+        "nut_wago_1"
+      ]
+    },
+    {
+      "id": "cowl",
+      "spec": "顶盖 M3×12 圆柱头内六角",
+      "quantity": 4,
+      "parts": [
+        "fixing_battery_cap_L_85",
+        "fixing_battery_cap_L_111",
+        "fixing_battery_cap_R_85",
+        "fixing_battery_cap_R_111"
+      ]
+    },
+    {
+      "id": "shell",
+      "spec": "后壳 M3×16 圆柱头内六角",
+      "quantity": 2,
+      "parts": [
+        "fixing_rear_shell_-1",
+        "fixing_rear_shell_1"
+      ]
+    },
+    {
+      "id": "bay_nuts",
+      "spec": "电池仓及防撞架 DIN 934 M3",
+      "quantity": 14,
+      "parts": [
+        "nut_rear_shell_-1",
+        "nut_rear_shell_1",
+        "nut_bay_-11_-18",
+        "nut_bay_-11_13",
+        "nut_bay_11_-18",
+        "nut_bay_11_13",
+        "nut_battery_cap_L_85",
+        "nut_battery_cap_L_111",
+        "nut_skid_L_84",
+        "nut_skid_L_111",
+        "nut_battery_cap_R_85",
+        "nut_battery_cap_R_111",
+        "nut_skid_R_84",
+        "nut_skid_R_111"
+      ]
+    },
+    {
+      "id": "pack",
+      "spec": "市售成品 6S1P 21700，2×3，XT60 与 XH 7P",
+      "quantity": 1,
+      "parts": [
+        "battery_6S1P_21700"
+      ]
+    },
+    {
+      "id": "regulator",
+      "spec": "Hobbywing UBEC 5A 50×17×10",
+      "quantity": 1,
+      "parts": [
+        "UBEC_Hobbywing_5A"
+      ]
+    },
+    {
+      "id": "regulator_ties",
+      "spec": "UBEC 2.5 mm 尼龙扎带",
+      "quantity": 2,
+      "parts": [
+        "UBEC_tie_-1",
+        "UBEC_tie_1"
+      ]
+    },
+    {
+      "id": "strap",
+      "spec": "15×200 mm 穿环电池绑带",
+      "quantity": 1,
+      "parts": [
+        "battery_rear_strap"
+      ]
+    },
+    {
+      "id": "CF328",
+      "spec": "标准方碳管 10 × 10 × 1.5，截长 328 mm，内孔 7 × 7",
+      "quantity": 1,
+      "parts": [
+        "CF328"
+      ]
+    },
+    {
+      "id": "shaft",
+      "spec": "304 或 45# 钢 Ø4 × 60 mm 通体单面 D 轴，扁深 0.50 mm",
+      "quantity": 2,
+      "parts": [
+        "pin_L",
+        "pin_R"
+      ]
+    },
+    {
+      "id": "motor",
+      "spec": "标准 2809，19 × 19 mm 孔距，水平内出线，复用原桨与桨螺母",
+      "quantity": 2,
+      "parts": [
+        "motor_L",
+        "motor_R"
+      ]
+    },
+    {
+      "id": "cap_screws",
+      "spec": "压盖用 M3×18 圆柱头内六角螺钉",
+      "quantity": 12,
+      "parts": [
+        "clamp_bolt00_L",
+        "clamp_bolt00_R",
+        "clamp_bolt01_L",
+        "clamp_bolt01_R",
+        "clamp_bolt10_L",
+        "clamp_bolt10_R",
+        "clamp_bolt11_L",
+        "clamp_bolt11_R",
+        "clamp_bolt20_L",
+        "clamp_bolt20_R",
+        "clamp_bolt21_L",
+        "clamp_bolt21_R"
+      ]
+    },
+    {
+      "id": "ear_screws",
+      "spec": "外耳用 M3×18 圆柱头内六角螺钉",
+      "quantity": 4,
+      "parts": [
+        "ear_bolt0_L",
+        "ear_bolt0_R",
+        "ear_bolt1_L",
+        "ear_bolt1_R"
+      ]
+    },
+    {
+      "id": "bridge_screws",
+      "spec": "02 对 11 用 M3×16 圆柱头内六角螺钉",
+      "quantity": 2,
+      "parts": [
+        "back_bolt1_L",
+        "back_bolt1_R"
+      ]
+    },
+    {
+      "id": "stock_frame",
+      "spec": "原机背架 ST3×12，原位复用",
+      "quantity": 3,
+      "parts": [
+        "fixing_frame_rear_-22.62",
+        "fixing_frame_rear_22.61",
+        "fixing_frame_bottom"
+      ]
+    },
+    {
+      "id": "saddle_lock",
+      "spec": "01 对 11，原套件 M3×8",
+      "quantity": 2,
+      "parts": [
+        "fixing_saddle_-40.5",
+        "fixing_saddle_40.5"
+      ]
+    },
+    {
+      "id": "saddle_nuts",
+      "spec": "01 对 11，DIN 934 M3 防转螺母",
+      "quantity": 2,
+      "parts": [
+        "nut_saddle_-40.5",
+        "nut_saddle_40.5"
+      ]
+    },
+    {
+      "id": "saddle_screws",
+      "spec": "02 对 01 用 M3×12 圆柱头内六角螺钉",
+      "quantity": 2,
+      "parts": [
+        "back_bolt0_L",
+        "back_bolt0_R"
+      ]
+    },
+    {
+      "id": "locks",
+      "spec": "轮毂用 M3×8 平端顶丝",
+      "quantity": 4,
+      "parts": [
+        "lock0_L",
+        "lock0_R",
+        "lock1_L",
+        "lock1_R"
+      ]
+    },
+    {
+      "id": "nuts",
+      "spec": "DIN 934 M3 螺母，压盖 12、外耳 4、鞍座与桥架 4、轮毂 4",
+      "quantity": 24,
+      "parts": [
+        "ear_nut0_L",
+        "ear_nut0_R",
+        "ear_nut1_L",
+        "ear_nut1_R",
+        "d_nut0_L",
+        "d_nut0_R",
+        "d_nut1_L",
+        "d_nut1_R",
+        "back_nut0_L",
+        "back_nut0_R",
+        "back_nut1_L",
+        "back_nut1_R",
+        "clamp_nut00_L",
+        "clamp_nut00_R",
+        "clamp_nut01_L",
+        "clamp_nut01_R",
+        "clamp_nut10_L",
+        "clamp_nut10_R",
+        "clamp_nut11_L",
+        "clamp_nut11_R",
+        "clamp_nut20_L",
+        "clamp_nut20_R",
+        "clamp_nut21_L",
+        "clamp_nut21_R"
+      ]
+    },
+    {
+      "id": "ties",
+      "spec": "2.5 mm 尼龙扎带，带厚 0.8 mm，锁头置于 +X 侧",
+      "quantity": 4,
+      "parts": [
+        "tie0_L",
+        "tie0_R",
+        "tie1_L",
+        "tie1_R"
+      ]
+    },
+    {
+      "id": "usb_c",
+      "quantity": 1,
+      "parts": [
+        "USB-C • MicoAir405v2 90°",
+        "USB-C to USB-C • round",
+        "USB-C • RK3566 Host 90°"
+      ],
+      "spec": "USB-C to USB-C 196 mm 双 90° 弯头超软硅胶圆线，外径 3.0 mm，芯线 D+、D−、GND、CC，5 V VBUS 断开"
+    }
+  ],
+  "stock_motor": {
+    "size": "2809",
+    "mount_z_mm": 153.0,
+    "hub_z_mm": 178.45,
+    "exit_y_mm": 170.45,
+    "exit_z_mm": 155.65
+  },
+  "d_shaft": {
+    "diameter_mm": 4,
+    "length_mm": 60,
+    "flat_depth_mm": 0.5,
+    "full_length": true,
+    "model_diameter_mm": 3.994
+  },
+  "carbon": {
+    "section_mm": [
+      10,
+      10,
+      1.5
+    ],
+    "length_mm": 328,
+    "drilled": false,
+    "cap_count": 6
+  },
+  "DIN934_M3": 66,
+  "DIN934_M2_5": 12,
+  "removed_vs_petg_v2": [
+    "4 × M3×16 外耳",
+    "4 × M3×8 舵机座",
+    "6 × Ø2×8 肩孔安装件（原机螺钉留在壳内）",
+    "4 × M2.5×8 + DIN 934 M2.5 (10/13)",
+    "GNB 6S 2200"
+  ],
+  "battery": {
+    "config": "6S1P 21700 2x3, cell axes Y",
+    "pack_mm": [
+      46,
+      76,
+      68
+    ],
+    "cavity_mm": [
+      48.0,
+      80.0,
+      70.0
+    ],
+    "mass_g": [
+      435,
+      465
+    ],
+    "example": {
+      "model": "GNB45006S10M",
+      "mounted_mm": [
+        43,
+        78,
+        64
+      ],
+      "rated_g": 460,
+      "tolerance_g": 15,
+      "limit_g": 465,
+      "url": "https://www.gaoneng.shop/products/gaoneng-gnb-6s-22.2v-4500mah-10c-xt60-li-ion-battery-made-with-molicel-21700-p45b"
+    },
+    "candidates_mAh": {
+      "EVE 40PL": 4000,
+      "EVE 50PL": 5000,
+      "Molicel P45B": 4500,
+      "Molicel P50B": 5000
+    },
+    "preferred_70A": [
+      "EVE 40PL",
+      "EVE 50PL"
+    ],
+    "P50B_A": 60
+  },
+  "retained_stock": [
+    "06_horn_adapter_L",
+    "06_horn_adapter_R",
+    "BusLinker_V3",
+    "ESC_Skywalker80A_V2_L",
+    "ESC_Skywalker80A_V2_R",
+    "FC_MicoAir405v2",
+    "MicoAir_MTF02P",
+    "band_L0",
+    "band_L1",
+    "band_R0",
+    "band_R1",
+    "bearing_inboard_L",
+    "bearing_inboard_R",
+    "bearing_outboard_L",
+    "bearing_outboard_R",
+    "donor_horn_L",
+    "donor_horn_R",
+    "fixing_beam_-1",
+    "fixing_beam_1",
+    "fixing_bus_-1_-1",
+    "fixing_bus_-1_1",
+    "fixing_bus_1_-1",
+    "fixing_bus_1_1",
+    "fixing_fc_-1_-1",
+    "fixing_fc_-1_1",
+    "fixing_fc_1_-1",
+    "fixing_fc_1_1",
+    "fixing_horn_L_0",
+    "fixing_horn_L_1",
+    "fixing_horn_L_2",
+    "fixing_horn_L_3",
+    "fixing_horn_R_0",
+    "fixing_horn_R_1",
+    "fixing_horn_R_2",
+    "fixing_horn_R_3",
+    "fixing_hub_L_0",
+    "fixing_hub_L_1",
+    "fixing_hub_L_2",
+    "fixing_hub_L_3",
+    "fixing_hub_R_0",
+    "fixing_hub_R_1",
+    "fixing_hub_R_2",
+    "fixing_hub_R_3",
+    "fixing_hub_lock_L",
+    "fixing_hub_lock_L_front",
+    "fixing_hub_lock_R",
+    "fixing_hub_lock_R_front",
+    "fixing_lid_-1",
+    "fixing_lid_1",
+    "fixing_pcb_-1_-5.7",
+    "fixing_pcb_-1_8.55",
+    "fixing_pcb_1_-5.7",
+    "fixing_pcb_1_8.55",
+    "fixing_servo_L_0_0",
+    "fixing_servo_L_0_1",
+    "fixing_servo_L_1_0",
+    "fixing_servo_L_1_1",
+    "fixing_servo_R_0_0",
+    "fixing_servo_R_0_1",
+    "fixing_servo_R_1_0",
+    "fixing_servo_R_1_1",
+    "fixing_servocap_L_0_0",
+    "fixing_servocap_L_0_1",
+    "fixing_servocap_L_1_0",
+    "fixing_servocap_L_1_1",
+    "fixing_servocap_R_0_0",
+    "fixing_servocap_R_0_1",
+    "fixing_servocap_R_1_0",
+    "fixing_servocap_R_1_1",
+    "fixing_shelf_-1",
+    "fixing_shelf_1",
+    "fixing_yoke_-1_-5",
+    "fixing_yoke_-1_5",
+    "fixing_yoke_1_-5",
+    "fixing_yoke_1_5",
+    "nut_L",
+    "nut_R",
+    "nut_beam_-1",
+    "nut_beam_1",
+    "nut_bus_-1_-1",
+    "nut_bus_-1_1",
+    "nut_bus_1_-1",
+    "nut_bus_1_1",
+    "nut_carrier_L_0",
+    "nut_carrier_L_1",
+    "nut_carrier_R_0",
+    "nut_carrier_R_1",
+    "nut_fc_-1_-1",
+    "nut_fc_-1_1",
+    "nut_fc_1_-1",
+    "nut_fc_1_1",
+    "nut_hub_L_0",
+    "nut_hub_L_1",
+    "nut_hub_L_2",
+    "nut_hub_L_3",
+    "nut_hub_R_0",
+    "nut_hub_R_1",
+    "nut_hub_R_2",
+    "nut_hub_R_3",
+    "nut_lid_-1",
+    "nut_lid_1",
+    "nut_pcb_-1_-5.7",
+    "nut_pcb_-1_8.55",
+    "nut_pcb_1_-5.7",
+    "nut_pcb_1_8.55",
+    "nut_shelf_-1",
+    "nut_shelf_1",
+    "nut_yoke_-1_-5",
+    "nut_yoke_-1_5",
+    "nut_yoke_1_-5",
+    "nut_yoke_1_5",
+    "prop_L",
+    "prop_R",
+    "tilt_servo_L",
+    "tilt_servo_R",
+    "washer_hub_L_0",
+    "washer_hub_L_1",
+    "washer_hub_L_2",
+    "washer_hub_L_3",
+    "washer_hub_R_0",
+    "washer_hub_R_1",
+    "washer_hub_R_2",
+    "washer_hub_R_3"
+  ],
+  "reused": "四颗 F684ZZ、两套 Ø4 钢法兰和两套桨及螺母",
+  "scope": "按总装统计改动范围的装机数量。打印件另列。采购规格不代表卖家实时库存。",
+  "fasteners_from_zero": {
+    "DIN 912 M2×8 左右前耳": {
+      "quantity": 4,
+      "parts": [
+        "fixing_neck_L_rear",
+        "fixing_neck_L_top",
+        "fixing_neck_R_rear",
+        "fixing_neck_R_top"
+      ]
+    },
+    "M3×14 前耳": {
+      "quantity": 2,
+      "parts": [
+        "fixing_front_L",
+        "fixing_front_R"
+      ]
+    },
+    "M2.5×9 仓架": {
+      "quantity": 2,
+      "parts": [
+        "fixing_shelf_-1",
+        "fixing_shelf_1"
+      ]
+    },
+    "M3×10 滑座": {
+      "quantity": 2,
+      "parts": [
+        "fixing_beam_-1",
+        "fixing_beam_1"
+      ]
+    },
+    "ST3×12 原机背架": {
+      "quantity": 3,
+      "parts": [
+        "fixing_frame_bottom",
+        "fixing_frame_rear_-22.62",
+        "fixing_frame_rear_22.61"
+      ]
+    },
+    "M2×5 护盖及舵盘": {
+      "quantity": 16,
+      "parts": [
+        "fixing_horn_L_0",
+        "fixing_horn_L_1",
+        "fixing_horn_L_2",
+        "fixing_horn_L_3",
+        "fixing_horn_R_0",
+        "fixing_horn_R_1",
+        "fixing_horn_R_2",
+        "fixing_horn_R_3",
+        "fixing_servocap_L_0_0",
+        "fixing_servocap_L_0_1",
+        "fixing_servocap_L_1_0",
+        "fixing_servocap_L_1_1",
+        "fixing_servocap_R_0_0",
+        "fixing_servocap_R_0_1",
+        "fixing_servocap_R_1_0",
+        "fixing_servocap_R_1_1"
+      ]
+    },
+    "M2×6 舵机": {
+      "quantity": 8,
+      "parts": [
+        "fixing_servo_L_0_0",
+        "fixing_servo_L_0_1",
+        "fixing_servo_L_1_0",
+        "fixing_servo_L_1_1",
+        "fixing_servo_R_0_0",
+        "fixing_servo_R_0_1",
+        "fixing_servo_R_1_0",
+        "fixing_servo_R_1_1"
+      ]
+    },
+    "M2.5×8 电路板及控制仓盖": {
+      "quantity": 10,
+      "parts": [
+        "fixing_bus_-1_-1",
+        "fixing_bus_-1_1",
+        "fixing_bus_1_-1",
+        "fixing_bus_1_1",
+        "fixing_lid_-1",
+        "fixing_lid_1",
+        "fixing_pcb_-1_-5.7",
+        "fixing_pcb_-1_8.55",
+        "fixing_pcb_1_-5.7",
+        "fixing_pcb_1_8.55"
+      ]
+    },
+    "DIN 934 M2.5": {
+      "quantity": 12,
+      "parts": [
+        "nut_bus_-1_-1",
+        "nut_bus_-1_1",
+        "nut_bus_1_-1",
+        "nut_bus_1_1",
+        "nut_lid_-1",
+        "nut_lid_1",
+        "nut_pcb_-1_-5.7",
+        "nut_pcb_-1_8.55",
+        "nut_pcb_1_-5.7",
+        "nut_pcb_1_8.55",
+        "nut_shelf_-1",
+        "nut_shelf_1"
+      ]
+    },
+    "M3×5 法兰顶丝": {
+      "quantity": 4,
+      "parts": [
+        "fixing_hub_lock_L",
+        "fixing_hub_lock_L_front",
+        "fixing_hub_lock_R",
+        "fixing_hub_lock_R_front"
+      ]
+    },
+    "M3×8 平端顶丝": {
+      "quantity": 4,
+      "parts": [
+        "lock0_L",
+        "lock0_R",
+        "lock1_L",
+        "lock1_R"
+      ]
+    },
+    "M3×8 飞控圆柱头": {
+      "quantity": 4,
+      "parts": [
+        "fixing_fc_-1_-1",
+        "fixing_fc_-1_1",
+        "fixing_fc_1_-1",
+        "fixing_fc_1_1"
+      ]
+    },
+    "M3×8 鞍座、臂根、法兰": {
+      "quantity": 14,
+      "parts": [
+        "fixing_hub_L_0",
+        "fixing_hub_L_1",
+        "fixing_hub_L_2",
+        "fixing_hub_L_3",
+        "fixing_hub_R_0",
+        "fixing_hub_R_1",
+        "fixing_hub_R_2",
+        "fixing_hub_R_3",
+        "fixing_saddle_-40.5",
+        "fixing_saddle_40.5",
+        "fixing_yoke_-1_-5",
+        "fixing_yoke_-1_5",
+        "fixing_yoke_1_-5",
+        "fixing_yoke_1_5"
+      ]
+    },
+    "M3×10 DIN 7991 沉头": {
+      "quantity": 4,
+      "parts": [
+        "fixing_bay_-11_-18",
+        "fixing_bay_-11_13",
+        "fixing_bay_11_-18",
+        "fixing_bay_11_13"
+      ]
+    },
+    "M3×12 舵机座": {
+      "quantity": 4,
+      "parts": [
+        "fixing_carrier_L_0",
+        "fixing_carrier_L_1",
+        "fixing_carrier_R_0",
+        "fixing_carrier_R_1"
+      ]
+    },
+    "M3×12 圆柱头": {
+      "quantity": 8,
+      "parts": [
+        "back_bolt0_L",
+        "back_bolt0_R",
+        "fixing_battery_cap_L_111",
+        "fixing_battery_cap_L_85",
+        "fixing_battery_cap_R_111",
+        "fixing_battery_cap_R_85",
+        "fixing_wago_0",
+        "fixing_wago_1"
+      ]
+    },
+    "M3×16 圆柱头": {
+      "quantity": 4,
+      "parts": [
+        "back_bolt1_L",
+        "back_bolt1_R",
+        "fixing_rear_shell_-1",
+        "fixing_rear_shell_1"
+      ]
+    },
+    "M3×18 圆柱头": {
+      "quantity": 16,
+      "parts": [
+        "clamp_bolt00_L",
+        "clamp_bolt00_R",
+        "clamp_bolt01_L",
+        "clamp_bolt01_R",
+        "clamp_bolt10_L",
+        "clamp_bolt10_R",
+        "clamp_bolt11_L",
+        "clamp_bolt11_R",
+        "clamp_bolt20_L",
+        "clamp_bolt20_R",
+        "clamp_bolt21_L",
+        "clamp_bolt21_R",
+        "ear_bolt0_L",
+        "ear_bolt0_R",
+        "ear_bolt1_L",
+        "ear_bolt1_R"
+      ]
+    },
+    "M3×35 圆柱头": {
+      "quantity": 4,
+      "parts": [
+        "fixing_skid_L_111",
+        "fixing_skid_L_84",
+        "fixing_skid_R_111",
+        "fixing_skid_R_84"
+      ]
+    },
+    "DIN 912 M3×10 电机": {
+      "quantity": 8,
+      "parts": [
+        "T7_mount_L0",
+        "T7_mount_L1",
+        "T7_mount_L2",
+        "T7_mount_L3",
+        "T7_mount_R0",
+        "T7_mount_R1",
+        "T7_mount_R2",
+        "T7_mount_R3"
+      ]
+    },
+    "DIN 433 M3 法兰垫片": {
+      "quantity": 8,
+      "parts": [
+        "washer_hub_L_0",
+        "washer_hub_L_1",
+        "washer_hub_L_2",
+        "washer_hub_L_3",
+        "washer_hub_R_0",
+        "washer_hub_R_1",
+        "washer_hub_R_2",
+        "washer_hub_R_3"
+      ]
+    },
+    "DIN 934 M3": {
+      "quantity": 66,
+      "parts": [
+        "back_nut0_L",
+        "back_nut0_R",
+        "back_nut1_L",
+        "back_nut1_R",
+        "clamp_nut00_L",
+        "clamp_nut00_R",
+        "clamp_nut01_L",
+        "clamp_nut01_R",
+        "clamp_nut10_L",
+        "clamp_nut10_R",
+        "clamp_nut11_L",
+        "clamp_nut11_R",
+        "clamp_nut20_L",
+        "clamp_nut20_R",
+        "clamp_nut21_L",
+        "clamp_nut21_R",
+        "d_nut0_L",
+        "d_nut0_R",
+        "d_nut1_L",
+        "d_nut1_R",
+        "ear_nut0_L",
+        "ear_nut0_R",
+        "ear_nut1_L",
+        "ear_nut1_R",
+        "nut_battery_cap_L_111",
+        "nut_battery_cap_L_85",
+        "nut_battery_cap_R_111",
+        "nut_battery_cap_R_85",
+        "nut_bay_-11_-18",
+        "nut_bay_-11_13",
+        "nut_bay_11_-18",
+        "nut_bay_11_13",
+        "nut_beam_-1",
+        "nut_beam_1",
+        "nut_carrier_L_0",
+        "nut_carrier_L_1",
+        "nut_carrier_R_0",
+        "nut_carrier_R_1",
+        "nut_fc_-1_-1",
+        "nut_fc_-1_1",
+        "nut_fc_1_-1",
+        "nut_fc_1_1",
+        "nut_front_L",
+        "nut_front_R",
+        "nut_hub_L_0",
+        "nut_hub_L_1",
+        "nut_hub_L_2",
+        "nut_hub_L_3",
+        "nut_hub_R_0",
+        "nut_hub_R_1",
+        "nut_hub_R_2",
+        "nut_hub_R_3",
+        "nut_rear_shell_-1",
+        "nut_rear_shell_1",
+        "nut_saddle_-40.5",
+        "nut_saddle_40.5",
+        "nut_skid_L_111",
+        "nut_skid_L_84",
+        "nut_skid_R_111",
+        "nut_skid_R_84",
+        "nut_wago_0",
+        "nut_wago_1",
+        "nut_yoke_-1_-5",
+        "nut_yoke_-1_5",
+        "nut_yoke_1_-5",
+        "nut_yoke_1_5"
+      ]
+    },
+    "桨螺母": {
+      "quantity": 2,
+      "parts": [
+        "nut_L",
+        "nut_R"
+      ]
+    },
+    "电调绑带": {
+      "quantity": 4,
+      "parts": [
+        "band_L0",
+        "band_L1",
+        "band_R0",
+        "band_R1"
+      ]
+    },
+    "2.5 mm 黑色尼龙扎带": {
+      "quantity": 7,
+      "parts": [
+        "MTF_strap",
+        "UBEC_tie_-1",
+        "UBEC_tie_1",
+        "tie0_L",
+        "tie0_R",
+        "tie1_L",
+        "tie1_R"
+      ]
+    },
+    "电池绑带": {
+      "quantity": 1,
+      "parts": [
+        "battery_rear_strap"
+      ]
+    }
+  },
+  "neck_study": {
+    "installed": true,
+    "passed": true,
+    "spec": "DIN 912 M2×8 不锈钢",
+    "quantity": 4,
+    "parts": [
+      "fixing_neck_L_rear",
+      "fixing_neck_L_top",
+      "fixing_neck_R_rear",
+      "fixing_neck_R_top"
+    ]
+  },
+  "motor_grip_mm": 6.8,
+  "motor_step_shank_mm": 10.0,
+  "motor_depth_mm": 3.2,
+  "motor_seat_z_mm": 146.2,
+  "hub_washers": "保留 8 片 DIN 433 M3，法兰 M3×8 去垫后露出螺母 1.10 mm，现装 0.60 mm。"
+}
