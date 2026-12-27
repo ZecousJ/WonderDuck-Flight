@@ -19,7 +19,7 @@ FC_BIN="$REPO_ROOT/firmware/micoair405v2_flight_node.bin"
 FC_HEX="$REPO_ROOT/firmware/micoair405v2_flight_node.hex"
 FC_BENCH_BIN="$REPO_ROOT/firmware/micoair405v2_bench_only_no_rc.bin"
 
-ASSETS=("$ASSETS_DIR"/{policy.json,eso-wave.json,ground.onnx,stand-loaded.onnx,heading-stand.onnx,glide-stand.onnx,touchdown-stand.onnx,post-rise.onnx,recover.onnx,spacewalk.onnx})
+ASSETS=("$ASSETS_DIR"/{policy.json,eso-wave.json,airframe.json,thrust_cal.json,ground.onnx,stand-loaded.onnx,heading-stand.onnx,glide-stand.onnx,touchdown-stand.onnx,post-rise.onnx,recover.onnx,spacewalk.onnx})
 FIRMWARE=("$FC_BIN" "$FC_HEX" "$FC_BENCH_BIN")
 for item in "${ASSETS[@]}" "${FIRMWARE[@]}"; do
   test -s "$item" || { echo "[deploy] Missing or empty: $item" >&2; exit 1; }
@@ -37,7 +37,7 @@ rsync -av --delete \
   "$PKG_DIR/wonderduck_flight" "$PKG_DIR/pyproject.toml" "$PKG_DIR/systemd" \
   "$ROBOT:$REMOTE_DIR/"
 
-echo "[deploy] Syncing trained policies (8 ONNX files, policy.json, and eso-wave.json) ..."
+echo "[deploy] Syncing trained policies (8 ONNX files, policy.json, eso-wave.json, airframe.json, and thrust_cal.json) ..."
 rsync -av "${ASSETS[@]}" "$ROBOT:$REMOTE_DIR/assets/"
 
 echo "[deploy] Testing all policies on target CPU without I/O ..."
@@ -47,7 +47,7 @@ echo "[deploy] Copying compiled MicoAir405v2 Flight Node v3.1 firmware (.bin / .
 scp "${FIRMWARE[@]}" "$ROBOT:$REMOTE_DIR/firmware/"
 
 echo "[deploy] Transfer complete. Firmware and systemd units are staged only."
-echo "QS8-S splitter: disconnect both XT60 ESC inputs. Use the crimped control branch only. No powered runs, thrust sweeps or liftoff."
+echo "XT60 1-to-3 splitter: disconnect and insulate both ESC power branches. Use the control branch only. No powered runs, thrust sweeps or liftoff."
 echo "For bench use without RC, select micoair405v2_bench_only_no_rc.bin."
 echo "Flight firmware requires UART1 ELRS/CRSF CH5. The PWM cap does not limit current."
 echo "The mass default is the CAD estimate. Use the assembled mass in kg for --mass-kg."

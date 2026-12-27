@@ -28,6 +28,8 @@ from .constants import (
     MIN_FLIGHT_VBAT_V,
     MIN_FLOW_TOF_M,
     ROBOT_MASS_KG,
+    TWIN7_ROBOT_MASS_KG,
+    load_airframe_defaults,
 )
 from .controller import MIN_FLIGHT_TWR, AutoTrimState, WonderDuckFlightController
 from .estimator import FlightStateEstimator
@@ -692,10 +694,20 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("ERROR: --require-cal set but no --thrust-lut provided. Run `calibrate-thrust` first.")
         pico.transport.close()
         return 2
-    if not args.thrust_lut and not args.bench_safe and not args.sim:
-        print("[run] Using the estimated 70mm Pro 6S 2100KV thrust curve with voltage compensation.", flush=True)
-    cal = ThrustCalibration.load(args.thrust_lut) if args.thrust_lut else ThrustCalibration()
-    spool = SpoolObserver()
+    default_mass_kg, _default_peak_n, default_tau_s = load_airframe_defaults(args.assets)
+    eff_mass_kg = default_mass_kg if args.mass_kg is None else float(args.mass_kg)
+    bundled_lut = Path(args.assets) / "thrust_cal.json"
+    if args.thrust_lut:
+        cal = ThrustCalibration.load(args.thrust_lut)
+    elif bundled_lut.exists():
+        cal = ThrustCalibration.load(bundled_lut)
+        if not args.bench_safe and not args.sim:
+            print(f"[run] Loaded Twin-7 thrust curve from {bundled_lut} (mass={eff_mass_kg:.3f} kg).", flush=True)
+    else:
+        cal = ThrustCalibration.twin7_21700()
+        if not args.bench_safe and not args.sim:
+            print(f"[run] Using built-in Twin-7 21700 thrust curve (mass={eff_mass_kg:.3f} kg).", flush=True)
+    spool = SpoolObserver(tau_s=default_tau_s)
     estimator = FlightStateEstimator()
     # Inform controller of the real effective peak thrust under --max-throttle cap (#14 anti-windup).
     # Never credit thrust beyond the measured table: extrapolated thrust is a guess (#N7).
@@ -719,7 +731,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         assets_dir=args.assets,
         load_ground_onnx=not args.no_ground_onnx,
         peak_thrust_n=max(2.0, eff_peak),
-        robot_mass_kg=args.mass_kg,
+        robot_mass_kg=eff_mass_kg,
         enable_flips=not args.no_flips,
         tethered_max_z_m=args.tethered_max_z,
         enable_auto_trim=not args.no_auto_trim,
@@ -1106,7 +1118,7 @@ def cmd_web(args: argparse.Namespace) -> int:
         sim=bool(args.sim),
         host=args.host,
         port=int(args.port),
-        mass_kg=float(args.mass_kg),
+        mass_kg=None if args.mass_kg is None else float(args.mass_kg),
         max_throttle=float(args.max_throttle),
         tethered_max_z_m=float(args.tethered_max_z),
         thrust_lut=args.thrust_lut,
@@ -1174,7 +1186,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_run.add_argument("--joystick", default=DEFAULT_JOYSTICK_DEV, help="Linux joydev path for Xbox, PS3 or Switch Pro")
     sp_run.add_argument("--thrust-lut", default=None, help="Optional calibrated thrust_lut.json path")
     sp_run.add_argument("--require-cal", action="store_true", help="Refuse to start without --thrust-lut")
-    sp_run.add_argument("--mass-kg", type=float, default=ROBOT_MASS_KG, help=f"Total robot mass in kg (default {ROBOT_MASS_KG:.3f})")
+    sp_run.add_argument("--mass-kg", type=float, default=None, help=f"Total robot mass in kg (default from airframe.json / T7 v3 {TWIN7_ROBOT_MASS_KG:.3f})")
     sp_run.add_argument("--max-throttle", type=float, default=0.95, help="Hard software & F405 inner-loop throttle ceiling (0.25..0.95, default 0.95)")
     sp_run.add_argument("--tethered-max-z", type=float, default=None, help="Optional ceiling height (m) for tethered tests")
     sp_run.add_argument("--bench-safe", action="store_true", help="Stay in F405 BenchSafe mode (zero throttle, +/-15 deg)")
@@ -1196,7 +1208,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_web.add_argument("--assets", required=True, help="Directory with policy.json & *.onnx")
     sp_web.add_argument("--host", default="0.0.0.0", help="HTTP bind host (default 0.0.0.0)")
     sp_web.add_argument("--port", type=int, default=8095, help="HTTP port (default 8095)")
-    sp_web.add_argument("--mass-kg", type=float, default=ROBOT_MASS_KG, help=f"Total robot mass in kg (default {ROBOT_MASS_KG:.3f})")
+    sp_web.add_argument("--mass-kg", type=float, default=None, help=f"Total robot mass in kg (default from airframe.json / T7 v3 {TWIN7_ROBOT_MASS_KG:.3f})")
     sp_web.add_argument("--max-throttle", type=float, default=0.95, help="Initial flight throttle ceiling (0.25..0.95)")
     sp_web.add_argument("--tethered-max-z", type=float, default=0.25, help="Initial tethered ceiling height in m (default 0.25)")
     sp_web.add_argument("--thrust-lut", default=None, help="Optional calibrated thrust_lut.json path")

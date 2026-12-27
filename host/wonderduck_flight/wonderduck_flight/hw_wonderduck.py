@@ -31,6 +31,7 @@ from .constants import (
     JOINT_LIMITS_15,
     NUM_JOINTS_15,
     POLICY_JOINT_INDICES,
+    clamp_t7_v3_head_envelope_15,
 )
 from .pico_i2c import _I2C_M_RD, _I2C_RDWR, _I2CMsg, _I2CRdwrData
 
@@ -276,6 +277,7 @@ class HxServoBus:
         for p_idx, full_idx in enumerate(POLICY_JOINT_INDICES):
             targets_15[full_idx] = float(targets_14[p_idx])
         targets_15[9] = float(mouth_rad)
+        targets_15 = clamp_t7_v3_head_envelope_15(targets_15)
         raw = [hx_encode_position(i, float(targets_15[i])) for i in range(NUM_JOINTS_15)]
         self._write_all(hx_sync_write_positions_packet(JOINT_IDS_15, raw))
 

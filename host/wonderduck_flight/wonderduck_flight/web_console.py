@@ -49,6 +49,7 @@ from .constants import (
     MTF02P_MOUNT_OFFSET_X_M,
     MTF02P_MOUNT_OFFSET_Z_M,
     ROBOT_MASS_KG,
+    load_airframe_defaults,
 )
 from .controller import MIN_FLIGHT_TWR, AutoTrimState, WonderDuckFlightController
 from .estimator import FlightStateEstimator
@@ -112,7 +113,7 @@ class WebConsoleConfig:
     sim: bool = False
     host: str = "0.0.0.0"
     port: int = 8095
-    mass_kg: float = ROBOT_MASS_KG
+    mass_kg: float | None = None
     max_throttle: float = 0.95
     tethered_max_z_m: float = 0.25
     thrust_lut: str | None = None
@@ -237,8 +238,17 @@ class FlightWebRuntime:
             self._link_label = f"USB {getattr(transport, 'path', cfg.usb_port)}"
         else:
             self._link_label = f"/dev/i2c-{cfg.i2c_bus} 0x{cfg.i2c_addr:02x}"
-        self.cal = ThrustCalibration.load(cfg.thrust_lut) if cfg.thrust_lut else ThrustCalibration()
-        self.spool = SpoolObserver()
+        default_mass_kg, _default_peak_n, default_tau_s = load_airframe_defaults(cfg.assets_dir)
+        if cfg.mass_kg is None:
+            cfg.mass_kg = default_mass_kg
+        bundled_lut = Path(cfg.assets_dir) / "thrust_cal.json"
+        if cfg.thrust_lut:
+            self.cal = ThrustCalibration.load(cfg.thrust_lut)
+        elif bundled_lut.exists():
+            self.cal = ThrustCalibration.load(bundled_lut)
+        else:
+            self.cal = ThrustCalibration.twin7_21700()
+        self.spool = SpoolObserver(tau_s=default_tau_s)
         self.estimator = FlightStateEstimator()
         self.peak_thr = min(init_max_thr, self.cal.max_calibrated_throttle)
 

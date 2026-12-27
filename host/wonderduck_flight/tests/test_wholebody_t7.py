@@ -219,6 +219,117 @@ def test_js_python_bit_for_bit_parity_flight_and_recover() -> None:
     np.testing.assert_allclose(rl, out["rl"], atol=1e-13)
 
 
+def test_t7_v3_head_envelope_limits_and_hardware_clamp() -> None:
+    """Enforce Twin-7 PETG v3 head/neck clearance envelope from checks/head.json."""
+    from wonderduck_flight.constants import (
+        HOME_POSE_15,
+        JOINT_LIMITS_15,
+        T7_V3_NECK_HOME_DEG,
+        T7_V3_NECK_PITCH_MAX_DEG,
+        T7_V3_YAW_AT_LIMIT_ROLL17_DEG,
+        clamp_t7_v3_head_envelope_14,
+        clamp_t7_v3_head_envelope_15,
+    )
+    from wonderduck_flight.hw_wonderduck import HxServoBus, hx_decode_position
+
+    d2r = math.pi / 180.0
+    # 1. Hard neck_pitch upper limit is 27.5 deg in JOINT_LIMITS_15
+    assert abs(math.degrees(float(JOINT_LIMITS_15[5, 1])) - T7_V3_NECK_PITCH_MAX_DEG) < 1e-9
+
+    # 2. At HOME neck_pitch (23.55 deg), full +/-120 deg yaw & +/-17 deg roll remain allowed
+    at_home = HOME_POSE_14.copy()
+    at_home[7] = 120.0 * d2r
+    at_home[8] = 17.0 * d2r
+    c_home = clamp_t7_v3_head_envelope_14(at_home)
+    assert abs(math.degrees(c_home[5]) - T7_V3_NECK_HOME_DEG) < 1e-6
+    assert abs(math.degrees(c_home[7]) - 120.0) < 1e-6
+    assert abs(math.degrees(c_home[8]) - 17.0) < 1e-6
+
+    # 3. Excessive neck_pitch (45 deg) clamps to 27.5 deg; at roll=0 full +/-120 deg yaw stays allowed
+    p_roll0 = HOME_POSE_14.copy()
+    p_roll0[5] = 45.0 * d2r
+    p_roll0[6] = 20.0 * d2r
+    p_roll0[7] = -120.0 * d2r
+    p_roll0[8] = 0.0
+    c_roll0 = clamp_t7_v3_head_envelope_14(p_roll0)
+    assert abs(math.degrees(c_roll0[5]) - 27.5) < 1e-6
+    assert abs(math.degrees(c_roll0[6]) - 20.0) < 1e-6
+    assert abs(math.degrees(c_roll0[7]) - (-120.0)) < 1e-6
+
+    # 4. At neck_pitch=27.5 deg & |head_roll|=17 deg, |head_yaw| clamps to <= 51.3 deg
+    for sign in (-1.0, 1.0):
+        p_roll17 = HOME_POSE_14.copy()
+        p_roll17[5] = 45.0 * d2r
+        p_roll17[6] = 20.0 * d2r
+        p_roll17[7] = sign * 120.0 * d2r
+        p_roll17[8] = sign * 17.0 * d2r
+        c_roll17 = clamp_t7_v3_head_envelope_14(p_roll17)
+        assert abs(math.degrees(c_roll17[5]) - 27.5) < 1e-6
+        assert abs(math.degrees(c_roll17[7]) - sign * T7_V3_YAW_AT_LIMIT_ROLL17_DEG) < 1e-6
+
+    # 5. Backward head_pitch guard: at neck_pitch=27.5 deg, head_pitch cannot drop below 20.0 deg
+    p_back = HOME_POSE_14.copy()
+    p_back[5] = 27.5 * d2r
+    p_back[6] = -30.0 * d2r
+    c_back = clamp_t7_v3_head_envelope_14(p_back)
+    assert abs(math.degrees(c_back[6]) - 20.0) < 1e-6
+
+    # 6. Hardware write_targets_14 enforces coupled envelope before encoding HX raw counts
+    sent_packets: list[bytes] = []
+    bus = object.__new__(HxServoBus)
+    bus._write_all = lambda data: sent_packets.append(data)
+    bad_targets = HOME_POSE_14.copy()
+    bad_targets[5] = 50.0 * d2r
+    bad_targets[6] = -45.0 * d2r
+    bad_targets[7] = 110.0 * d2r
+    bad_targets[8] = 17.0 * d2r
+    bus.write_targets_14(bad_targets)
+    assert len(sent_packets) == 1
+    pkt = sent_packets[0]
+    # Decode raw positions from SYNC_WRITE payload: [ff, ff, fe, len, 0x83, addr, width, (id, lo, hi)*15, chk]
+    payload = pkt[7:-1]
+    raw_by_idx = [int.from_bytes(payload[3 * i + 1 : 3 * i + 3], "little") for i in range(15)]
+    assert math.degrees(hx_decode_position(5, raw_by_idx[5])) <= 27.5 + 0.15
+    assert math.degrees(hx_decode_position(6, raw_by_idx[6])) >= 20.0 - 0.15
+    assert abs(math.degrees(hx_decode_position(7, raw_by_idx[7]))) <= T7_V3_YAW_AT_LIMIT_ROLL17_DEG + 0.15
+
+    # 15-joint helper agrees with HOME_POSE_15 unchanged
+    np.testing.assert_allclose(clamp_t7_v3_head_envelope_15(HOME_POSE_15), HOME_POSE_15, atol=1e-12)
+
+
+def test_t7_v3_defaults_loaded_from_airframe_and_thrust_cal() -> None:
+    """Host runtime defaults to Twin-7 PETG v3 (2.439 kg, 0.055 s tau, XING2 2809 LUT)."""
+    from wonderduck_flight.cli import build_parser
+    from wonderduck_flight.constants import TWIN7_FLIGHT_CAP_N, TWIN7_ROBOT_MASS_KG, TWIN7_THRUST_TAU_S, load_airframe_defaults
+    from wonderduck_flight.controller import WonderDuckFlightController
+    from wonderduck_flight.web_console import FlightWebRuntime, WebConsoleConfig
+
+    airframe = json.loads((RELEASE_DIR / "airframe.json").read_text(encoding="utf-8"))
+    assert airframe["variant"] == "T7-PETG-v3-21700"
+    assert abs(airframe["petg_mass_kg"] - TWIN7_ROBOT_MASS_KG) < 1e-6
+
+    m, p, tau = load_airframe_defaults(RELEASE_DIR)
+    assert abs(m - TWIN7_ROBOT_MASS_KG) < 1e-6
+    assert abs(p - TWIN7_FLIGHT_CAP_N) < 1e-6
+    assert abs(tau - TWIN7_THRUST_TAU_S) < 1e-9
+
+    ctrl = WonderDuckFlightController(RELEASE_DIR, load_ground_onnx=False)
+    assert abs(ctrl.mass - TWIN7_ROBOT_MASS_KG) < 1e-6
+    assert abs(ctrl.nominal_peak_thrust - TWIN7_FLIGHT_CAP_N) < 1e-6
+
+    parser = build_parser()
+    run_args = parser.parse_args(["run", "--assets", str(RELEASE_DIR), "--sim"])
+    assert run_args.mass_kg is None
+    web_args = parser.parse_args(["web", "--assets", str(RELEASE_DIR), "--sim"])
+    assert web_args.mass_kg is None
+
+    rt = FlightWebRuntime(WebConsoleConfig(assets_dir=RELEASE_DIR, sim=True))
+    assert abs(rt.controller.mass - TWIN7_ROBOT_MASS_KG) < 1e-6
+    assert abs(rt.spool.tau_s - TWIN7_THRUST_TAU_S) < 1e-9
+    assert abs(rt.cal.nominal_vbat_v - 23.56) < 1e-6
+    rt.pico.close()
+
+
 def test_twin7_release_physics_and_eso_consistency() -> None:
     raw = _load_release_policy()
     eso = json.loads((RELEASE_DIR / "eso-wave.json").read_text(encoding="utf-8"))
@@ -316,3 +427,114 @@ def test_deployed_release_policy_js_python_parity() -> None:
     np.testing.assert_allclose(ra, out["ra"], atol=1e-13)
     np.testing.assert_allclose(rc, out["rc"], atol=1e-13)
     np.testing.assert_allclose(rl, out["rl"], atol=1e-13)
+
+
+def test_t7_v3_head_envelope_limits_and_hardware_clamp() -> None:
+    """Enforce Twin-7 PETG v3 head/neck clearance envelope from checks/head.json."""
+    from wonderduck_flight.constants import (
+        HOME_POSE_15,
+        JOINT_LIMITS_15,
+        T7_V3_NECK_HOME_DEG,
+        T7_V3_NECK_PITCH_MAX_DEG,
+        T7_V3_YAW_AT_LIMIT_ROLL17_DEG,
+        clamp_t7_v3_head_envelope_14,
+        clamp_t7_v3_head_envelope_15,
+    )
+    from wonderduck_flight.hw_wonderduck import HxServoBus, hx_decode_position
+
+    d2r = math.pi / 180.0
+    # 1. Hard neck_pitch upper limit is 27.5 deg in JOINT_LIMITS_15
+    assert abs(math.degrees(float(JOINT_LIMITS_15[5, 1])) - T7_V3_NECK_PITCH_MAX_DEG) < 1e-9
+
+    # 2. At HOME neck_pitch (23.55 deg), full +/-120 deg yaw & +/-17 deg roll remain allowed
+    at_home = HOME_POSE_14.copy()
+    at_home[7] = 120.0 * d2r
+    at_home[8] = 17.0 * d2r
+    c_home = clamp_t7_v3_head_envelope_14(at_home)
+    assert abs(math.degrees(c_home[5]) - T7_V3_NECK_HOME_DEG) < 1e-6
+    assert abs(math.degrees(c_home[7]) - 120.0) < 1e-6
+    assert abs(math.degrees(c_home[8]) - 17.0) < 1e-6
+
+    # 3. Excessive neck_pitch (45 deg) clamps to 27.5 deg; at roll=0 full +/-120 deg yaw stays allowed
+    p_roll0 = HOME_POSE_14.copy()
+    p_roll0[5] = 45.0 * d2r
+    p_roll0[6] = 20.0 * d2r
+    p_roll0[7] = -120.0 * d2r
+    p_roll0[8] = 0.0
+    c_roll0 = clamp_t7_v3_head_envelope_14(p_roll0)
+    assert abs(math.degrees(c_roll0[5]) - 27.5) < 1e-6
+    assert abs(math.degrees(c_roll0[6]) - 20.0) < 1e-6
+    assert abs(math.degrees(c_roll0[7]) - (-120.0)) < 1e-6
+
+    # 4. At neck_pitch=27.5 deg & |head_roll|=17 deg, |head_yaw| clamps to <= 51.3 deg
+    for sign in (-1.0, 1.0):
+        p_roll17 = HOME_POSE_14.copy()
+        p_roll17[5] = 45.0 * d2r
+        p_roll17[6] = 20.0 * d2r
+        p_roll17[7] = sign * 120.0 * d2r
+        p_roll17[8] = sign * 17.0 * d2r
+        c_roll17 = clamp_t7_v3_head_envelope_14(p_roll17)
+        assert abs(math.degrees(c_roll17[5]) - 27.5) < 1e-6
+        assert abs(math.degrees(c_roll17[7]) - sign * T7_V3_YAW_AT_LIMIT_ROLL17_DEG) < 1e-6
+
+    # 5. Backward head_pitch guard: at neck_pitch=27.5 deg, head_pitch cannot drop below 20.0 deg
+    p_back = HOME_POSE_14.copy()
+    p_back[5] = 27.5 * d2r
+    p_back[6] = -30.0 * d2r
+    c_back = clamp_t7_v3_head_envelope_14(p_back)
+    assert abs(math.degrees(c_back[6]) - 20.0) < 1e-6
+
+    # 6. Hardware write_targets_14 enforces coupled envelope before encoding HX raw counts
+    sent_packets: list[bytes] = []
+    bus = object.__new__(HxServoBus)
+    bus._write_all = lambda data: sent_packets.append(data)
+    bad_targets = HOME_POSE_14.copy()
+    bad_targets[5] = 50.0 * d2r
+    bad_targets[6] = -45.0 * d2r
+    bad_targets[7] = 110.0 * d2r
+    bad_targets[8] = 17.0 * d2r
+    bus.write_targets_14(bad_targets)
+    assert len(sent_packets) == 1
+    pkt = sent_packets[0]
+    # Decode raw positions from SYNC_WRITE payload: [ff, ff, fe, len, 0x83, addr, width, (id, lo, hi)*15, chk]
+    payload = pkt[7:-1]
+    raw_by_idx = [int.from_bytes(payload[3 * i + 1 : 3 * i + 3], "little") for i in range(15)]
+    assert math.degrees(hx_decode_position(5, raw_by_idx[5])) <= 27.5 + 0.15
+    assert math.degrees(hx_decode_position(6, raw_by_idx[6])) >= 20.0 - 0.15
+    assert abs(math.degrees(hx_decode_position(7, raw_by_idx[7]))) <= T7_V3_YAW_AT_LIMIT_ROLL17_DEG + 0.15
+
+    # 15-joint helper agrees with HOME_POSE_15 unchanged
+    np.testing.assert_allclose(clamp_t7_v3_head_envelope_15(HOME_POSE_15), HOME_POSE_15, atol=1e-12)
+
+
+def test_t7_v3_defaults_loaded_from_airframe_and_thrust_cal() -> None:
+    """Host runtime defaults to Twin-7 PETG v3 (2.439 kg, 0.055 s tau, XING2 2809 LUT)."""
+    from wonderduck_flight.cli import build_parser
+    from wonderduck_flight.constants import TWIN7_FLIGHT_CAP_N, TWIN7_ROBOT_MASS_KG, TWIN7_THRUST_TAU_S, load_airframe_defaults
+    from wonderduck_flight.controller import WonderDuckFlightController
+    from wonderduck_flight.web_console import FlightWebRuntime, WebConsoleConfig
+
+    airframe = json.loads((RELEASE_DIR / "airframe.json").read_text(encoding="utf-8"))
+    assert airframe["variant"] == "T7-PETG-v3-21700"
+    assert abs(airframe["petg_mass_kg"] - TWIN7_ROBOT_MASS_KG) < 1e-6
+
+    m, p, tau = load_airframe_defaults(RELEASE_DIR)
+    assert abs(m - TWIN7_ROBOT_MASS_KG) < 1e-6
+    assert abs(p - TWIN7_FLIGHT_CAP_N) < 1e-6
+    assert abs(tau - TWIN7_THRUST_TAU_S) < 1e-9
+
+    ctrl = WonderDuckFlightController(RELEASE_DIR, load_ground_onnx=False)
+    assert abs(ctrl.mass - TWIN7_ROBOT_MASS_KG) < 1e-6
+    assert abs(ctrl.nominal_peak_thrust - TWIN7_FLIGHT_CAP_N) < 1e-6
+
+    parser = build_parser()
+    run_args = parser.parse_args(["run", "--assets", str(RELEASE_DIR), "--sim"])
+    assert run_args.mass_kg is None
+    web_args = parser.parse_args(["web", "--assets", str(RELEASE_DIR), "--sim"])
+    assert web_args.mass_kg is None
+
+    rt = FlightWebRuntime(WebConsoleConfig(assets_dir=RELEASE_DIR, sim=True))
+    assert abs(rt.controller.mass - TWIN7_ROBOT_MASS_KG) < 1e-6
+    assert abs(rt.spool.tau_s - TWIN7_THRUST_TAU_S) < 1e-9
+    assert abs(rt.cal.nominal_vbat_v - 23.56) < 1e-6
+    rt.pico.close()

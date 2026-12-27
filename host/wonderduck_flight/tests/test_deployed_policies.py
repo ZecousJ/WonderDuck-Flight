@@ -53,7 +53,7 @@ def test_v5_real_handoffs(board):
     c.reset()
     forward = Cmd(vx_twist=.30)
     c.step(state(), HOME_POSE_14, ZERO, Cmd(vx_twist=.30, req_toggle_spacewalk=True))
-    assert calls[-1] == ("spacewalk", 68)
+    assert calls[-1] == ("spacewalk", 69)
     for tick in range(36):
         result = c.step(state(), HOME_POSE_14, ZERO, Cmd(vx_twist=.3, req_toggle_spacewalk=tick==0))
         if not c.spacewalk:

@@ -546,7 +546,8 @@ def test_reaudit_duplicate_arm_countdown_gate_and_autotrim_lock(tmp_path: Path, 
         assert code_c == 200 and abs(res_c["max_throttle"] - 0.90) < 1e-6
         assert abs(rt.max_throttle - 0.90) < 1e-6
 
-        # 21.8 V passes the voltage check but this 90% cap cannot sustain the required reserve.
+        # 21.8 V passes the voltage check, but an 80% cap on T7 v3 (TWR ~1.01) cannot sustain the required reserve.
+        assert rt.update_config({"max_throttle": 0.80})[0] == 200
         code, result = rt.arm_request("c1")
         assert code == 409 and "推重比" in result["error"]
         assert rt.update_config({"max_throttle": 0.95})[0] == 200
@@ -879,7 +880,7 @@ def test_stalled_bench_sweep_cannot_pass(console):
 def test_toss_voltage_change_during_arming_aborts_before_release(console):
     rt, mock, ticks = console
     assert rt.set_mode("FLIGHT")[0] == 200
-    mock.tof_mm = 4200
+    mock.tof_mm = 2000  # > 1.55 m required at 24.8 V, < 2.28 m required after sagging to 22.2 V
     mock.vbat_mv = 24800
     ticks(80)
     assert rt.update_config({"indoor_safe_mode": False, "toss_to_hover": True})[0] == 200

@@ -32,6 +32,8 @@ from .constants import (
     THRUST_TAU_S,
     TILT_LIMIT_FLIGHT_RAD,
     TILT_LIMIT_RECOVER_RAD,
+    clamp_t7_v3_head_envelope_14,
+    load_airframe_defaults,
 )
 from .flight_feedback import (
     FlightState,
@@ -133,8 +135,8 @@ class WonderDuckFlightController:
         self,
         assets_dir: str | Path,
         load_ground_onnx: bool = True,
-        peak_thrust_n: float = PEAK_THRUST_N,
-        robot_mass_kg: float = ROBOT_MASS_KG,
+        peak_thrust_n: float | None = None,
+        robot_mass_kg: float | None = None,
         enable_flips: bool = True,
         tethered_max_z_m: float | None = None,
         enable_auto_trim: bool = True,
@@ -174,9 +176,12 @@ class WonderDuckFlightController:
             sample = _eval_mlp(np.zeros(width), net)
             if sample.shape != (size,) or not np.isfinite(sample).all():
                 raise ValueError(f"policy.json: {field} 输出错误")
-        self.nominal_peak_thrust = float(peak_thrust_n)
-        self.peak_thrust = float(peak_thrust_n)
-        self.mass = float(robot_mass_kg)
+        default_mass_kg, default_peak_n, _default_tau_s = load_airframe_defaults(self.assets_dir)
+        eff_peak = default_peak_n if peak_thrust_n is None else float(peak_thrust_n)
+        eff_mass = default_mass_kg if robot_mass_kg is None else float(robot_mass_kg)
+        self.nominal_peak_thrust = float(eff_peak)
+        self.peak_thrust = float(eff_peak)
+        self.mass = float(eff_mass)
         self.weight = self.mass * GRAVITY
         self.max_accel = (2.0 * self.peak_thrust) / self.mass
         self.upward_reserve = self.max_accel - GRAVITY
@@ -920,6 +925,34 @@ class WonderDuckFlightController:
         )
 
     def step(
+        self,
+        st: FlightState,
+        joints_14: np.ndarray,
+        joint_vel_14: np.ndarray,
+        cmd: FlightCommandInput,
+        vbat_v: float | None = None,
+        grounded_hint: bool | None = None,
+        feet_contact: tuple[bool, bool] | None = None,
+        edf_armed: bool = True,
+        accel_norm_mps2: float | None = None,
+        elapsed_s: float = CTRL_DT,
+    ) -> StepOutput:
+        out = self._step_unclamped(
+            st,
+            joints_14,
+            joint_vel_14,
+            cmd,
+            vbat_v=vbat_v,
+            grounded_hint=grounded_hint,
+            feet_contact=feet_contact,
+            edf_armed=edf_armed,
+            accel_norm_mps2=accel_norm_mps2,
+            elapsed_s=elapsed_s,
+        )
+        out.joint_targets_14 = clamp_t7_v3_head_envelope_14(out.joint_targets_14)
+        return out
+
+    def _step_unclamped(
         self,
         st: FlightState,
         joints_14: np.ndarray,

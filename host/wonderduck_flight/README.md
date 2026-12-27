@@ -2,19 +2,19 @@
 
 > **用在 T7 v3（7 寸桨）前必读**
 >
-> - 命令行和两个 systemd 模板默认仍是早期 70 mm 涵道版的质量（2.601 kg）和推力曲线。v3 必须显式加上 `--mass-kg <实称质量>` 和 `--thrust-lut <thrust_cal.json 路径>`，文件在 [host/policies/thrust_cal.json](../policies/thrust_cal.json)，部署脚本不会自动拷贝它。
-> - v3 要求的头部限位（颈俯仰 20° 时头俯仰不超过 27.5°，此时歪头 17° 则转头不超过约 ±51°）**代码里还没有实现**，`constants.py` 仍允许 ±90°。补上之前不要让程序驱动头颈关节。
-> - 下文的 QS8-S、Skywalker 80A 和涵道说明来自早期版本。v3 的电调、分电和接线以[图文教程](../../tutorial/组装图文教程.md)和[接线图](../../tutorial/wonderduck_6s_wiring_diagram.html)为准。
+> - 上位机（CLI、Web 控制台与控制器）现已默认从 `--assets` 目录自动加载 [airframe.json](../policies/airframe.json)（T7 PETG v3，2.439 kg、0.055 s 响应滞后）与 [thrust_cal.json](../policies/thrust_cal.json)（XING2 2809 1250KV + GF 7040），不再回退到早期 70 mm 涵道参数；装机后仍建议实称整机并显式传 `--mass-kg <实称质量>`。
+> - v3 头部/颈部软限位已写入上位机控制器与 HX 舵机发送层（[constants.py](wonderduck_flight/constants.py) / [controller.py](wonderduck_flight/controller.py) / [hw_wonderduck.py](wonderduck_flight/hw_wonderduck.py)）：下颈关节 `neck_pitch`（ID 30）上限 27.5°、上头关节 `head_pitch`（ID 31）后仰避让、下颈超过 HOME 后随歪头幅度把转头收紧至 ±51.3°。注意原机独立的 `robotd` 仍无此限位，装机后请保持 `robotd` 停止。
+> - 接线与电调/分电规格请以 v3 [图文教程](../../tutorial/组装图文教程.md)和[接线图](../../tutorial/wonderduck_6s_wiring_diagram.html)为准（好盈 XRotor 40A OPTO ×2 + XT60 一拖三，非早期 80A/涵道）。
 
-**当前只做网页零推进联调。** QS8-S 一拖三，左右 XT60 动力支路都要断开并分别绝缘。第三路正负裸尾线压接匹配端子后并联供飞控和 UBEC 输入。可看遥测、检查 IMU 与光流方向、确认双舵机回中。禁止动力点动、扫点、系留离地和抛飞。
+**当前只做网页零推进联调。** 首次上电前断开并绝缘左右电调动力支路，仅给飞控和 UBEC 供电，先看遥测、检查 IMU 与光流方向、确认双舵机回中。未确认安全前禁止动力点动、扫点、系留离地和抛飞。
 
 [整机接线图](../../tutorial/wonderduck_6s_wiring_diagram.html) · 物料规格 · 采购清单 · [F405 固件与烧录](../../firmware/micoair405v2_flight_node/README.md) · CAD 配平
 
-测试在本目录用 `PYTHONPATH=. pytest tests` 运行，需要 NumPy、SciPy 和 ONNX Runtime。依赖仿真工程的 8 项会自动跳过。`test_v5_real_handoffs` 目前不通过：测试仍按 68 维检查太空漫步输入，现行模型是 69 维。
+测试在本目录用 `PYTHONPATH=. pytest tests`（或 `uv run --extra onnx --with pytest --with scipy pytest`）运行，需要 NumPy、SciPy 和 ONNX Runtime。依赖外部仿真工程的测试会自动跳过。
 
 ## 接线与固件
 
-- 飞控正面朝上，白箭头指向机身右侧。右侧两个 8P 中使用下方的 PWM1–4 插座，从最下端向上依次为 GND、VBAT、PWM1、PWM2、PWM3、PWM4、RX5、Curr。按[微空板端图](https://micoair.com/wp-content/uploads/2024/01/MicoAir405v2_Ports.png)逐芯核对，线端视图须辨认镜像。**主机通信采用 USB-C to USB-C 直连**：幻尔 RK3566 核心板 USB-C 口默认处于 `otg` 从机模式（不对外供 5 V），执行 `echo host | sudo tee /sys/devices/platform/fe8a0000.usb2-phy/otg_mode`（`systemd` 服务启动时自动切换）后，通过 **15–20 cm 超软 90° FPC 弯头 C-to-C 线**（建议加 VBUS 5 V 隔离头防互灌）直插飞控背面 USB-C，默认 `--transport usb --usb-port auto` 自动识别 STM32 CDC（`/dev/serial/by-id/usb-STMicroelectronics_GENERIC_F405RGTX_*` → `/dev/ttyACM0`）。原 I²C1 `0x32` 仅作可选备用（传 `--i2c-bus 5` 或 `--i2c-bus 3` 即可切换）。
+- 飞控正面朝上，白箭头指向机身右侧。右侧两个 8P 中使用下方的 PWM1–4 插座，从最下端向上依次为 GND、VBAT、PWM1、PWM2、PWM3、PWM4、RX5、Curr。按[微空板端图](https://micoair.com/wp-content/uploads/2024/01/MicoAir405v2_Ports.png)逐芯核对，线端视图须辨认镜像。**主机通信采用 USB-C to USB-C 直连**：幻尔 RK3566 核心板 USB-C 口默认处于 `otg` 从机模式（不对外供 5 V），执行 `echo host | sudo tee /sys/devices/platform/fe8a0000.usb2-phy/otg_mode`（`systemd` 服务启动时自动切换）后，通过 **196 mm 双 90° 弯头 Ø3.0 mm 超软硅胶圆线（仅接 D+、D−、GND、CC，VBUS 开路；勿用扁平 FPC 线）**直插飞控背面 USB-C，默认 `--transport usb --usb-port auto` 自动识别 STM32 CDC（`/dev/serial/by-id/usb-STMicroelectronics_GENERIC_F405RGTX_*` → `/dev/ttyACM0`）。原 I²C1 `0x32` 仅作可选备用（传 `--i2c-bus 5` 或 `--i2c-bus 3` 即可切换）。
 - MTF-02P 接正面 5 V 的 UART2 4P。用 MicoAssistant 选择 Micolink，核对[硬件协议选择与安装方向](https://micoair.com/en/docs/sensors/sensors/mtf-02-02p-sensors)。光窗朝下，机身坐标 +X 向前、+Y 向左、+Z 向上，测距和光流分别验收。
 - UART4 接 BusLinker V3.0，TTL 模式、TX/RX 交叉、共地，5 V 挑空。蓝色 2P 只接确认极性和 7.4 V 输出后的 UBEC。HX-08LCM 左侧 ID 21，右侧 ID 22。单独检查回中、机械限位及导线松量。
 - [无遥控台架版](../../firmware/micoair405v2_bench_only_no_rc.bin)仅允许零推进 BenchSafe，拒绝 Flight、BenchCalib 和非零油门。面板标明无遥控台架固件。[飞行版](../../firmware/micoair405v2_flight_node.bin)要求 UART1 接收 ELRS/CRSF CH5 授权。遥控联锁独立于 RK3566 和 Wi-Fi，依赖接收机与 F405。拨杆停机、射频失联、叶轮停止及物理断电分别确认。
@@ -31,7 +31,7 @@
 
 ## V5 策略与时序
 
-全动作包使用 17 帧步态、63 维航向站立、70 维滑步退出 / 触地 / 起身后接管、68 维太空漫步与 17 帧四向起身。Web 控制台只在显式接管腿部总线（`--with-leg-servos`）时加载地面网络，状态快照中的 `models` 和 `leg_control` 分别表示已加载网络和腿部反馈状态。默认不抢占 robotd。CLI 的 `--no-ground-onnx` 只适合隔离调试，不能用于验收腿部动作。
+全动作包使用 17 帧步态、63 维航向站立、70 维滑步退出 / 触地 / 起身后接管、69 维太空漫步与 17 帧四向起身。Web 控制台只在显式接管腿部总线（`--with-leg-servos`）时加载地面网络，状态快照中的 `models` 和 `leg_control` 分别表示已加载网络和腿部反馈状态。默认不抢占 robotd。CLI 的 `--no-ground-onnx` 只适合隔离调试，不能用于验收腿部动作。
 
 在部署目录运行离线自检，无需连接飞控，不打开串口或 I²C。
 
