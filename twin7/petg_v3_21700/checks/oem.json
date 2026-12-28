@@ -45,7 +45,7 @@
   },
   "usb_c": {
     "USB-C to USB-C • round": {
-      "home_gap_mm": 0.5503178561154136,
+      "home_gap_mm": 0.5375946961661405,
       "nearest": "p_head_roll_06"
     },
     "USB-C • MicoAir405v2 90°": {

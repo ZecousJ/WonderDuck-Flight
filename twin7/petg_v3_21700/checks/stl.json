@@ -74,7 +74,7 @@
   "05_shoe_L.stl": {
     "watertight": true,
     "bodies": 1,
-    "volume_mm3": 33706.92587135918,
+    "volume_mm3": 34739.195797976216,
     "non_manifold_edges": 0,
     "reused": false,
     "step_part": "05_shoe_L"
@@ -82,7 +82,7 @@
   "05_shoe_R.stl": {
     "watertight": true,
     "bodies": 1,
-    "volume_mm3": 33706.92611694142,
+    "volume_mm3": 34739.19578705369,
     "non_manifold_edges": 0,
     "reused": false,
     "step_part": "05_shoe_R"
@@ -162,22 +162,22 @@
   "Guard-L.stl": {
     "watertight": true,
     "bodies": 1,
-    "volume_mm3": 16895.257914065394,
+    "volume_mm3": 16895.257893398182,
     "non_manifold_edges": 0,
     "reused": false,
     "step_part": "Arc_L",
     "min_z_mm": 150.5,
-    "flat_area_mm2": 983.2179247135355
+    "flat_area_mm2": 983.2179164466506
   },
   "Guard-R.stl": {
     "watertight": true,
     "bodies": 1,
-    "volume_mm3": 16895.423091824017,
+    "volume_mm3": 16895.423071156805,
     "non_manifold_edges": 0,
     "reused": false,
     "step_part": "Arc_R",
     "min_z_mm": 150.5,
-    "flat_area_mm2": 983.2179247135355
+    "flat_area_mm2": 983.2179164466506
   },
   "cap0_L.stl": {
     "watertight": true,

@@ -62,7 +62,7 @@ def inspect(m,step=.3):
 if __name__=='__main__':
     import trimesh as tm,json
     from layout import D
-    from dimensions import X
+    from dimensions import X,MOTOR_BOLT
     root=D/'petg_v3_21700'
     result={}
     def required(name,axis,p):
@@ -133,10 +133,12 @@ if __name__=='__main__':
         section(arm,'comb',0,[s*154,78],-77.35)
         section('04d_outer_ear_'+t,'exit',1,[-46.9,95],211*s)
         section('05_shoe_'+t,'lower_tie',2,[-56.5,s*166],124)
-        section('05_shoe_'+t,'side_web',0,[s*199.5,120],-45.5)
+        section('05_shoe_'+t,'side_web',0,[s*(190+MOTOR_BOLT),120],X)
+        section('05_shoe_'+t,'middle_rib',1,[X+7,120],s*190)
+        section('05_shoe_'+t,'inner_rib',1,[X+8.5,130],s*178)
         for i in range(4):
-            x=X+(-9.5 if i<2 else 9.5)
-            y=s*(180.5 if i%2==0 else 199.5)
+            x=X+(-MOTOR_BOLT if i<2 else MOTOR_BOLT)
+            y=s*(190+(-MOTOR_BOLT if i%2==0 else MOTOR_BOLT))
             section('05_shoe_'+t,'motor_'+str(i),2,[x+2.2,y],148,4.1)
         section('neck_ear_'+t,'plate',1,[15,43],21*s)
         section('neck_ear_'+t,'top_bore_outer',0,[s*21,44.66],22)

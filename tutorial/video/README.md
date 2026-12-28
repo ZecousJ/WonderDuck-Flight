@@ -1,8 +1,6 @@
 # Twin-7 装配教程视频
 
-成片约 17 分钟，1080p，13 章，字幕已压入画面。文件超过 GitHub 单文件上限，放在 [Release](https://github.com/ZecousJ/WonderDuck-Flight/releases/tag/kit-v3-21700)，这里保留封面和字幕。
-
-> Release 上目前是 2026-12-25 的版本，请用它附带的字幕。本目录的 `.srt` 和 `src/` 对应之后改用 Qwen3-TTS 配音的版本，两版时间轴不同。
+成片约 17 分 29 秒，1080p，13 章，字幕已压入画面。文件超过 GitHub 单文件上限，放在 [Release](https://github.com/ZecousJ/WonderDuck-Flight/releases/tag/kit-v3-21700)，这里保留封面和字幕。
 
 模型为 2026-12-25 版 `twin7/petg_v3_21700`，包含 `03` 的光流插头缺口、机臂方孔清理和 XRotor 40A 电调。
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 import zipfile
@@ -233,6 +234,15 @@ def main() -> int:
     for fid in expected_fasteners:
         if seen_ids[fid] != 1:
             errors.append(f"Fastener ID {fid} count = {seen_ids[fid]} (expected 1)")
+
+    # 4b'. Motor screws sit on the XING2 2809's Ø19 bolt circle (not a 19 mm square).
+    for side in "LR":
+        pts = [expected_fasteners[f"T7_mount_{side}{i}"]["seat_mm"][:2] for i in range(4)]
+        cx, cy = (sum(p[k] for p in pts) / 4 for k in (0, 1))
+        for p in pts:
+            pcd = 2 * math.hypot(p[0] - cx, p[1] - cy)
+            if abs(pcd - 19.0) > 0.05:
+                errors.append(f"Motor screw bolt circle on {side} = {pcd:.2f} mm (expected 19.00)")
 
     # 4c. DIN 934 Hex nuts (66 M3 + 12 M2.5 = 78 total) checked per-step and globally.
     assert manifest["nut_m3_count"] == 66 and manifest["nut_m25_count"] == 12

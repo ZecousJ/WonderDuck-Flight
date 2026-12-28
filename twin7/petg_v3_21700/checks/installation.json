@@ -106,7 +106,10 @@
       "bearing_area_mm2": 14.6791,
       "guard_mm": 2.5,
       "insertion_intersection_mm3": 0,
-      "motor_depth_mm": 3.2
+      "motor_depth_mm": 3.2,
+      "driver_tilt_deg": 15,
+      "driver_diameter_mm": 4,
+      "driver_hits": []
     },
     "T7_mount_L1": {
       "grip_mm": 6.8,
@@ -118,7 +121,10 @@
       "bearing_area_mm2": 14.6791,
       "guard_mm": 2.5,
       "insertion_intersection_mm3": 0,
-      "motor_depth_mm": 3.2
+      "motor_depth_mm": 3.2,
+      "driver_tilt_deg": 15,
+      "driver_diameter_mm": 4,
+      "driver_hits": []
     },
     "T7_mount_L2": {
       "grip_mm": 6.8,
@@ -130,7 +136,10 @@
       "bearing_area_mm2": 14.6791,
       "guard_mm": 2.5,
       "insertion_intersection_mm3": 0,
-      "motor_depth_mm": 3.2
+      "motor_depth_mm": 3.2,
+      "driver_tilt_deg": 15,
+      "driver_diameter_mm": 4,
+      "driver_hits": []
     },
     "T7_mount_L3": {
       "grip_mm": 6.8,
@@ -142,7 +151,10 @@
       "bearing_area_mm2": 14.6791,
       "guard_mm": 2.5,
       "insertion_intersection_mm3": 0,
-      "motor_depth_mm": 3.2
+      "motor_depth_mm": 3.2,
+      "driver_tilt_deg": 15,
+      "driver_diameter_mm": 4,
+      "driver_hits": []
     },
     "T7_mount_R0": {
       "grip_mm": 6.8,
@@ -154,7 +166,10 @@
       "bearing_area_mm2": 14.6791,
       "guard_mm": 2.5,
       "insertion_intersection_mm3": 0,
-      "motor_depth_mm": 3.2
+      "motor_depth_mm": 3.2,
+      "driver_tilt_deg": 15,
+      "driver_diameter_mm": 4,
+      "driver_hits": []
     },
     "T7_mount_R1": {
       "grip_mm": 6.8,
@@ -166,7 +181,10 @@
       "bearing_area_mm2": 14.6791,
       "guard_mm": 2.5,
       "insertion_intersection_mm3": 0,
-      "motor_depth_mm": 3.2
+      "motor_depth_mm": 3.2,
+      "driver_tilt_deg": 15,
+      "driver_diameter_mm": 4,
+      "driver_hits": []
     },
     "T7_mount_R2": {
       "grip_mm": 6.8,
@@ -178,7 +196,10 @@
       "bearing_area_mm2": 14.6791,
       "guard_mm": 2.5,
       "insertion_intersection_mm3": 0,
-      "motor_depth_mm": 3.2
+      "motor_depth_mm": 3.2,
+      "driver_tilt_deg": 15,
+      "driver_diameter_mm": 4,
+      "driver_hits": []
     },
     "T7_mount_R3": {
       "grip_mm": 6.8,
@@ -190,7 +211,10 @@
       "bearing_area_mm2": 14.6791,
       "guard_mm": 2.5,
       "insertion_intersection_mm3": 0,
-      "motor_depth_mm": 3.2
+      "motor_depth_mm": 3.2,
+      "driver_tilt_deg": 15,
+      "driver_diameter_mm": 4,
+      "driver_hits": []
     }
   },
   "hub_fit": {

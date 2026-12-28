@@ -1,5 +1,6 @@
 """Insertion envelopes and mating sections from installed STEP solids, in mm."""
 from scipy.spatial import ConvexHull
+import math
 from parts import OUT, X, Z, CX, CLAMPS, cq, json, np, box, hole, bounds
 
 def overlap(body,tool):
@@ -84,16 +85,23 @@ def run():
             assert top==grip and round(top-plate,4)==2.5
             land=hole((x,y,seat),(0,0,1),plate,diameter/2).cut(hole((x,y,seat),(0,0,1),plate,1.7))
             assert abs(overlap(support,land)-land.Volume())<1e-5,name
-            floor=bounds(support)[0,2]-length-4
-            swept=hole((x,y,floor),(0,0,1),seat-floor,diameter/2).fuse(
-                hole((x,y,seat),(0,0,1),length,1.5))
-            volume=sum(overlap(body,swept) for body in (support,guard,motor))
+            # The head clears the hub sideways: slide in along X below the plate, then lift into the bore.
+            out=1 if x>X else -1
+            low=seat-length-height-.6  # plate underside is 0.4 mm below the seat
+            r=diameter/2
+            slide=cq.Solid.makeBox(24,diameter,length+height,(x if out>0 else x-24,y-r,low))
+            swept=hole((x,y,low),(0,0,1),seat-low,r).fuse(slide,hole((x,y,seat),(0,0,1),length,1.5))
+            a=math.radians(15)
+            driver=hole((x,y,seat-1.5),(out*math.sin(a),0,-math.cos(a)),95,2.)
+            volume=sum(overlap(body,swept) for body in (support,guard,motor))+overlap(support,driver)
+            # Static neighbours with the shoe upright. The bolt itself is excluded.
+            blocked=sorted(k for k,b in parts.items() if k!=name and overlap(b,driver)>.001)
             motor_fit[name]=dict(grip_mm=grip,step_length_mm=length,seat_z_mm=round(seat,4),
                 head_diameter_mm=diameter,head_height_mm=height,plate_mm=plate,
                 bearing_area_mm2=round(land.Volume()/plate,4),guard_mm=round(grip-plate,4),
-                insertion_intersection_mm3=volume,motor_depth_mm=depth)
+                insertion_intersection_mm3=volume,motor_depth_mm=depth,driver_tilt_deg=15,driver_diameter_mm=4,driver_hits=blocked)
             assert (diameter,height,length)==(5.5,3,10) and grip==6.8 and plate>=4.1
-            assert 3<=depth<=3.3 and volume==0,(name,motor_fit[name])
+            assert 3<=depth<=3.3 and volume==0 and not blocked,(name,motor_fit[name])
         # Hub L is on negative Y. Removing the washer moves the bolt toward the servo.
         for i in range(4):
             k=f'{t}_{i}'

@@ -328,17 +328,34 @@ def bay():
 
 MOTOR_SEAT=146.2
 
+def motor_holes():
+    return [(x,Y+y) for x in (-MOTOR_BOLT,MOTOR_BOLT) for y in (-MOTOR_BOLT,MOTOR_BOLT)]
+
+def motor(t):
+    # The stock model has its threads on a 19 mm square. Plug them and drill the real circle.
+    s=1 if t=='L' else -1
+    b=read('motor_'+t).translate((DX,0,0))
+    for x in (-9.5,9.5):
+        for y in (-9.5,9.5):b=b.fuse(cylinder(X+x,s*(Y+y),MOUNT,1.5,4.3))
+    for x,y in motor_holes():b=b.cut(cylinder(X+x,s*y,MOUNT-1,1.5,5.3))
+    return b.clean()
+
 def motor_support():
     from route import PITCH
     plate=block(0,Y,145.8,34.8,33.6,4.7,6,.65)
     stem=block(0,188,94,20,26,53,4,2.4)
-    # I web with flanges on both X faces, blending into the axle and top.
-    for s in (-1,1):
-        pocket=block(0,188+s*13,108,7.4,19,27,2.6,2.6)
-        stem=stem.cut(pocket)
+    # The motor screws sit over the hub, so their heads stand in side bays open to +X and -X.
+    # A central web and three cross ribs carry the plate; a ball-end driver leans in from outside.
+    web,bay=3.4,3.3
+    for sx in (-1,1):
+        for y0,y1 in ((Y-MOTOR_BOLT-bay,Y-MOTOR_BOLT+bay),(Y+MOTOR_BOLT-bay,206)):
+            pocket=box(*sorted([sx*web,sx*24]),y0,y1,109,MOTOR_SEAT)
+            inner=[e for e in pocket.Edges() if abs(abs(e.Center().x)-web)<1e-6 and e.Center().z<MOTOR_SEAT-1 and
+                   (e.Center().z<110 or e.Center().y<205)]
+            stem=stem.cut(pocket.fillet(1.2,inner))
     hub=along(0,174,Z,11,28)
     b=stem.fuse(hub,plate,block(0,188,93,22,26,13,3,2)).clean()
-    haunch=cq.Workplane("XZ",origin=(0,195,0)).moveTo(9,140).lineTo(10,140).threePointArc((11.699,144.101),(15.8,145.8)).lineTo(15.8,147).lineTo(9,147).close().extrude(10).val()
+    haunch=cq.Workplane("XZ",origin=(0,Y+MOTOR_BOLT-bay,0)).moveTo(9,140).lineTo(10,140).threePointArc((11.699,144.101),(15.8,145.8)).lineTo(15.8,147).lineTo(9,147).close().extrude(2*(MOTOR_BOLT-bay)).val()
     b=b.fuse(haunch,haunch.mirror("YZ"))
     guide=(cq.Workplane('YZ',origin=(-7.6,0,0)).moveTo(161.45,123.5)
            .lineTo(161.45,146.65).lineTo(163.3,146.65).radiusArc((170.45,153.8),7.15)
@@ -349,22 +366,18 @@ def motor_support():
     for z in (127.25,140):
         guide=guide.cut(block(0,166.5,z-1.6,20,1.65,3.2))
     b=b.fuse(guide)
-    cuts=[along(0,173,Z,2.06,31),cylinder(0,Y,140,4.25,12)]
+    cuts=[along(0,173,Z,2.06,31),cylinder(0,Y,146.5,4.25,5)]
     for y in LOCKS:
         cuts.extend([cq.Solid.makeCylinder(1.65,13,(0,y,Z),(1,0,0)),hexagon((7.05,y,Z),(1,0,0),6)])
-    for x in (-9.5,9.5):
-        for y in (180.5,199.5):
-            cuts.extend([cylinder(x,y,140,1.7,12),cylinder(x,y,78,3.18,MOTOR_SEAT-78)])
+    for x,y in motor_holes():
+        cuts.extend([cylinder(x,y,140,1.7,12),cylinder(x,y,112,3.18,MOTOR_SEAT-112)])
     return b.cut(*cuts).clean().translate((X,0,0))
 
 def shoe(t,s):
     def side(b):return b if s==1 else b.mirror('XZ')
     b=motor_support()
-    for i in range(4):
-        x,y,_=bounds(read(f'T7_mount_L{i}')).mean(0)
-        x+=DX
-
-        yield f'T7_mount_{t}{i}',side(screw((x,y,MOTOR_SEAT),(0,0,1),10))
+    for i,(x,y) in enumerate(motor_holes()):
+        yield f'T7_mount_{t}{i}',side(screw((X+x,y,MOTOR_SEAT),(0,0,1),10))
     yield '05_shoe_'+t,side(b.clean())
 
 def shorten(b):

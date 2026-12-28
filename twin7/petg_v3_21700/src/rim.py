@@ -1,6 +1,7 @@
 """Low-profile 112 degree bumper, with three tapered ribs."""
 from arc import *
 from layout import TMP
+from dimensions import MOTOR_BOLT
 
 def rib(straight):
     # Radius, azimuth, height, and ellipse semi-axes; keep the motor land flat.
@@ -28,8 +29,8 @@ def rib(straight):
     return cq.Solid.makeLoft(sections,ruled=True)
 def guard():
     base=cylinder(0,0,-27.95,18.55,2.5).cut(cylinder(0,0,-29,5.5,5))
-    for i in (-9.5,9.5):
-        for j in (-9.5,9.5):base=base.cut(cylinder(i,j,-29,1.71,5))
+    for i in (-MOTOR_BOLT,MOTOR_BOLT):
+        for j in (-MOTOR_BOLT,MOTOR_BOLT):base=base.cut(cylinder(i,j,-29,1.71,5))
     ring=(cq.Workplane('XZ').moveTo(95.5,-1.25).lineTo(95.5,1.25)
           .threePointArc((98,3.75),(100.5,1.25)).lineTo(100.5,-1.25)
           .threePointArc((98,-3.75),(95.5,-1.25)).close()

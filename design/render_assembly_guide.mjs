@@ -234,12 +234,12 @@ function plates(manifest) {
     [
       '07_motor_guard_prop',
       '护桨弧、2809 电机直装与 7 寸三叶桨',
-      '8× DIN 912 M3×10 沿 +Z 直入 05 沉孔（伸入电机 3.2 mm，无需低头钉/垫片）；桨尖间隙 6.6 mm。',
+      '8× DIN 912 M3×10 从立柱侧面放入，用 2.5 mm 球头内六角斜着锁紧（伸入电机 3.2 mm）；桨尖间隙 6.6 mm。',
       panel('仰轴测 · 护弧与电机共用 4×DIN 912 M3×10', [0.82, 0.56, -0.46], [
-        ref('05_shoe_L$', '05 倾转座（Ø6.36 沉孔）'),
+        ref('05_shoe_L$', '05 倾转座（Ø19 孔圆，沉孔 Ø6.36）'),
         gold('Arc_L$', 'Guard-L 短弧护桨', [0, 0, 12]),
         orig('motor_L$', 'XING2 2809 1250KV', [0, 0, 26]),
-        bolt('T7_mount_L', 'DIN 912 M3×10 ×4 · +Z', 22, { pick: 'T7_mount_L0' }),
+        bolt('T7_mount_L', 'DIN 912 M3×10 ×4 · 侧面放入', 22, { pick: 'T7_mount_L0' }),
         teal('tie._L$', '贴柱相线扎带 ×2', [10, 0, 0], { pick: 'tie0_L' }),
       ], { fit: '05_shoe_L$|Arc_L$|motor_L$|T7_mount_L|tie._L$' }),
       panel('俯轴测 · GF 7040 三叶桨与桨螺母', [-0.66, 0.72, 0.62], [

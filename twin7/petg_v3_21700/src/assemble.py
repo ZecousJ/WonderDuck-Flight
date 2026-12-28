@@ -11,6 +11,7 @@ for t,s in [('L',1),('R',-1)]:
     special.update(shoe(t,s))
     special.update(servo_parts(t))
     special["Arc_"+t]=read("guard_"+t)
+    special["motor_"+t]=motor(t)
     for item in ('bolt','nut'):
         k=f'back_{item}0_{t}'
         special[k]=read(k).translate((0,s*(ANCHORS[0][1]-34),0))

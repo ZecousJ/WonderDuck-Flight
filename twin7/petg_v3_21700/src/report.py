@@ -1,6 +1,6 @@
 """Publish geometry, structural comparison and fabrication data."""
 from loadpath import OUT,D,TMP,CASES,MATERIALS,PRELOAD
-from dimensions import CLAMPS,LOCKS,REUSED
+from dimensions import CLAMPS,LOCKS,REUSED,MOTOR_BOLT
 from layout import Z,HUB,MOUNT
 from dimensions import X,DX,CX,PACK,BAY
 import json,math
@@ -31,8 +31,8 @@ guide={
 '04_arm_esc':('X','套筒侧壁 3.30，外端止挡厚 2.65，舵机座承压壁 2.60，外轴承内挡舌 2.50','方孔 10.30，轴承 Ø9.18，螺孔 Ø3.36','机臂 YZ 面平放，支撑下托、梳槽及方孔','舵机座 M3 螺母从顶部装入，配 M3×12，两处压盖从 +Z 拆装'),
 'cap':('Z','厚 5，宽 30，长 15.4','孔 Ø3.36，孔距 21.2，夹紧后两翼悬空 0.60','大平面贴床，免支撑','从 +Z 使用 2.5 内六角，Ø6.1 × 95 批杆通道已核对'),
 '04d_outer_ear':('Y','轴承座径向 5.41，底座 6.00','轴承 Ø9.18，法兰 Ø10.60，止口 Ø8.20 深 1.20，出口 Ø6.50，螺孔 Ø3.34','外端朝上，支撑底座，清空轴承孔和内侧挡舌槽','法兰朝内，轴承自内装入，外耳自上落座，锁两颗 M3×18，再由外穿轴'),
-'05_shoe':('Y','腹板 7.00，两翼各 3.60，电机沉孔承压厚度 4.30','轴孔 Ø4.12，电机孔 Ø3.40，沉孔 Ø6.36，顶丝孔 Ø3.30，六角对边 5.80','外侧朝下，支撑翼缘，槽口与两道穿带孔朝上','先直装 DIN 912 M3×10，再从 +X 装螺母和顶丝，穿带口 1.65 × 3.20'),
-'Guard':('Z','安装盘 2.50，肋根短轴 2.50','安装孔 Ø3.42','肋下及弧端用树状支撑','与电机共用底面四颗螺钉'),
+'05_shoe':('Y','中央腹板 6.80，三道横肋，电机螺钉承压厚度 4.30','轴孔 Ø4.12，电机孔 Ø3.40，位于 Ø19 圆周，沉孔 Ø6.36，顶丝孔 Ø3.30，六角对边 5.80','外侧朝下，支撑翼缘，槽口与两道穿带孔朝上','从两侧敞口放入 DIN 912 M3×10，用 2.5 球头内六角外倾 10°–20° 锁紧。从 +X 装螺母和顶丝，穿带口 1.65 × 3.20'),
+'Guard':('Z','安装盘 2.50，肋根短轴 2.50','安装孔 Ø3.42，位于 Ø19 圆周','肋下及弧端用树状支撑','与电机共用底面四颗螺钉'),
 '07_controller_lower':('Z','仓壁 2.50，前立柱顶 Z = 84.0','原 PCB 孔位，USB-C 侧螺母座扇形让位','底面贴床，窗口搭桥处局部支撑','锁肩背后装下仓'),
 '08_controller_lid':('Z','顶盖和台阶 2.50，X = −61 以前的部分降低 4.0–4.8 mm','沿用原盖螺钉孔','开口向下，支撑内顶面和后通风罩','先锁盖再接 USB-C')}
 
@@ -63,7 +63,7 @@ def instructions(mass,assembly):
         ('strap','15×200 mm 穿环电池绑带','battery_rear_strap',1),
         ('CF328','标准方碳管 10 × 10 × 1.5，截长 328 mm，内孔 7 × 7','CF328',1),
         ('shaft','304 或 45# 钢 Ø4 × 60 mm 通体单面 D 轴，扁深 0.50 mm','pin_',2),
-        ('motor','标准 2809，19 × 19 mm 孔距，水平内出线，复用原桨与桨螺母','motor_',2),
+        ('motor','标准 2809，4×M3 位于 Ø19 mm 圆周（相邻孔 13.44 mm），水平内出线，复用原桨与桨螺母','motor_',2),
         ('cap_screws','压盖用 M3×18 圆柱头内六角螺钉','clamp_bolt',12),
         ('ear_screws','外耳用 M3×18 圆柱头内六角螺钉','ear_bolt',4),
         ('bridge_screws','02 对 11 用 M3×16 圆柱头内六角螺钉','back_bolt1',2),
@@ -216,8 +216,8 @@ def fea(mass):
     result['passed'] &= max(result['installed_layer_peak_by_mesh_MPa'])<16
     seats=check('installation')['motor_fit'].values()
     area=min(q['bearing_area_mm2'] for q in seats)
-    # Rigid 19 mm square bolt group, normal force and pitch moment at the mounting face.
-    axial={k:abs(f*math.cos(math.radians(a)))/4+abs(moment)/(2*19)
+    # Rigid square bolt group on the 19 mm circle, normal force and pitch moment at the mounting face.
+    axial={k:abs(f*math.cos(math.radians(a)))/4+abs(moment)/(4*MOTOR_BOLT)
            for k,(f,a,moment) in CASES.items()}
     result['motor_bearing']=dict(area_mm2=area,external_N_per_screw=axial,
         max_mean_external_MPa=max(axial.values())/area,

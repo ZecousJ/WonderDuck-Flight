@@ -5,6 +5,9 @@ CX,CZ=-73.5+DX,59.25
 CLAMPS=(63.,94.,126.)
 BOLTS=(CX-10.6,CX+10.6)
 LOCKS=(184.5,194.5)
+# XING2 2809: 4x M3 on a 19 mm bolt circle at 45 deg (maker's drawing), so 13.435 mm between neighbours.
+MOTOR_PCD=19.
+MOTOR_BOLT=MOTOR_PCD/8**.5
 ANCHORS=((-37.,39.,59.5,12,50.5),(-63.,17.,62.5,16,49.1))
 PACK='battery_6S1P_21700'
 FRONT=-71.
