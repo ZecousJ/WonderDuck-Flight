@@ -57,13 +57,16 @@ from .hw_wonderduck import FlightCommandInput, HxServoBus
 from .pico_i2c import (
     LinuxI2CTransport,
     LinuxUsbCdcTransport,
+    MAX_TILT_NEUTRAL_OFFSET_DEG,
     MockPicoTransport,
     PicoFlightLink,
     PicoFault,
     PicoMode,
     PicoPhase,
     PicoTelemetry,
+    load_servo_neutral_deg,
     quantize_flight_throttle_cap,
+    save_servo_neutral_deg,
 )
 from .thrust_cal import SpoolObserver, ThrustCalibration
 
@@ -118,6 +121,7 @@ class WebConsoleConfig:
     tethered_max_z_m: float = 0.25
     thrust_lut: str | None = None
     auto_trim_file: str | None = "auto_trim.json"
+    servo_neutral_file: str | None = None
     servo_port: str = DEFAULT_SERVO_PORT
     use_leg_servos: bool = False
     enable_flips: bool = False
@@ -218,7 +222,14 @@ class FlightWebRuntime:
         self.cfg = cfg
         if cfg.sim:
             cfg.auto_trim_file = None
+            cfg.servo_neutral_file = None
+        elif cfg.servo_neutral_file is None:
+            if cfg.auto_trim_file:
+                cfg.servo_neutral_file = str(Path(cfg.auto_trim_file).with_name("servo_neutral.json"))
+            else:
+                cfg.servo_neutral_file = "servo_neutral.json"
         self._lock = threading.RLock()
+        self._pico_lock = threading.RLock()
         self._stop_evt = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -231,7 +242,19 @@ class FlightWebRuntime:
             else:
                 transport = LinuxI2CTransport(cfg.i2c_bus)
         init_max_thr = quantize_flight_throttle_cap(cfg.max_throttle)
-        self.pico = PicoFlightLink(transport, addr=cfg.i2c_addr, max_throttle_cap=init_max_thr)
+        init_neutral_l, init_neutral_r = 0.0, 0.0
+        if cfg.servo_neutral_file and Path(cfg.servo_neutral_file).exists():
+            try:
+                init_neutral_l, init_neutral_r = load_servo_neutral_deg(cfg.servo_neutral_file)
+            except Exception:
+                init_neutral_l, init_neutral_r = 0.0, 0.0
+        self.pico = PicoFlightLink(
+            transport,
+            addr=cfg.i2c_addr,
+            max_throttle_cap=init_max_thr,
+            tilt_offset_l_deg=init_neutral_l,
+            tilt_offset_r_deg=init_neutral_r,
+        )
         if cfg.sim:
             self._link_label = "SIM 仿真"
         elif cfg.transport == "usb":
@@ -332,6 +355,8 @@ class FlightWebRuntime:
         # BenchSafe controls (tilt and automated sweep)
         self._bench_tilt_l_deg = 0.0
         self._bench_tilt_r_deg = 0.0
+        self._bench_out_l_deg = 0.0
+        self._bench_out_r_deg = 0.0
         self._bench_sweep_start_s: float | None = None
         self._bench_sweep_stage = 0
 
@@ -352,8 +377,14 @@ class FlightWebRuntime:
         self._events: deque[dict[str, Any]] = deque(maxlen=60)
         self._imu_checks: dict[str, dict[str, Any]] = {}
         self._snapshot: dict[str, Any] = {}
+        self._snapshot_bytes: bytes = b"{}"
 
         self._log("info", f"网页飞行上位机已启动（{self._link_label}）")
+        if init_neutral_l != 0.0 or init_neutral_r != 0.0:
+            self._log(
+                "info",
+                f"已加载舵机中位偏置: L={init_neutral_l:+.1f}°, R={init_neutral_r:+.1f}° ({cfg.servo_neutral_file})",
+            )
         self._refresh_snapshot_locked(None, None, time.monotonic())
 
     def _try_attach_leg_servos(self) -> None:
@@ -612,15 +643,19 @@ class FlightWebRuntime:
         left, right, duration = BENCH_SWEEP[self._bench_sweep_stage]
         if now - self._bench_sweep_start_s < duration:
             return
-        if not tilt_at_target(tlm, math.radians(left), math.radians(right)):
+        off_l, off_r = self.pico.tilt_neutral_offset_deg
+        eff_l = max(-BENCH_MAX_TILT_DEG, min(BENCH_MAX_TILT_DEG, left + off_l)) - off_l
+        eff_r = max(-BENCH_MAX_TILT_DEG, min(BENCH_MAX_TILT_DEG, right + off_r)) - off_r
+        if not tilt_at_target(tlm, math.radians(eff_l), math.radians(eff_r)):
             self.arm.kill()
             self._bench_sweep_start_s = None
-            self._log("err", f"台架自检中止，舵机未到达目标 {left:+.0f}° / {right:+.0f}°")
+            self._log("err", f"台架自检中止，舵机未到达目标 {eff_l:+.1f}° / {eff_r:+.1f}°")
             return
         self._bench_sweep_stage += 1
         if self._bench_sweep_stage == len(BENCH_SWEEP):
             self._bench_sweep_start_s = None
             self._bench_tilt_l_deg = self._bench_tilt_r_deg = 0.0
+            self._bench_out_l_deg = self._bench_out_r_deg = 0.0
             self._log("ok", "台架摆动自检通过，双侧到达各段目标并回中")
         else:
             self._bench_sweep_start_s = now
@@ -650,13 +685,22 @@ class FlightWebRuntime:
             joints_14 = HOME_POSE_14.copy()
             joint_vel_14 = np.zeros(14, dtype=np.float64)
 
-        # 2. Read fresh telemetry from MicoAir405v2 over I2C
-        with self._lock:
+        # 2. Read fresh telemetry from MicoAir405v2 over USB/I2C WITHOUT holding self._lock
+        read_ok = False
+        read_err = False
+        with self._pico_lock:
             try:
                 self.pico.read_telemetry()
-                self._read_ok = True
+                read_ok = True
             except (OSError, ValueError):
-                self._read_ok = False
+                read_ok = False
+                read_err = True
+
+        io_action: tuple[Any, ...] | None = None
+        confirm_indoor_kill_label: str | None = None
+        with self._lock:
+            self._read_ok = read_ok
+            if read_err:
                 self._i2c_errors += 1
             tlm = self.pico.last_telemetry
             now = time.monotonic()
@@ -845,7 +889,7 @@ class FlightWebRuntime:
                     self._ctrl_up = 0.0
                     self._ctrl_down = 0.0
                     self._takeoff_pulse_until_s = 0.0
-                    self._confirm_fc_stop_locked(
+                    confirm_indoor_kill_label = (
                         f"触发室内大倾角停桨保护 (>{self.indoor_tilt_cutoff_deg:.0f}°)"
                     )
                 if self.controller.toss_triggered:
@@ -893,48 +937,42 @@ class FlightWebRuntime:
                         if self.controller.phase == "ground":
                             self._servo_fault_logged = False
 
-                try:
-                    if not self.arm.requested or self.controller.killed:
-                        self.pico.send_idle(mode=PicoMode.FLIGHT, idle_servo_torque=False, read_back=False)
-                        self.spool.reset()
-                        self._last_tilt_cmd = (0.0, 0.0)
-                        self._last_thr_cmd = (0.0, 0.0)
-                        self._last_force_cmd = (0.0, 0.0)
-                    elif tlm.phase == PicoPhase.LOCKED:
-                        self.pico.send_idle(mode=PicoMode.FLIGHT, idle_servo_torque=False, read_back=False)
-                        self.spool.reset()
-                        self._last_tilt_cmd = (0.0, 0.0)
-                        self._last_thr_cmd = (0.0, 0.0)
-                        self._last_force_cmd = (0.0, 0.0)
-                    elif tlm.phase in (PicoPhase.IDLE, PicoPhase.ARMING):
-                        self.pico.send_command(PicoMode.FLIGHT, 0.0, 0.0, 0.0, 0.0, enable=True, read_back=False)
-                        self.spool.reset()
-                        self._last_tilt_cmd = (0.0, 0.0)
-                        self._last_thr_cmd = (0.0, 0.0)
-                        self._last_force_cmd = (0.0, 0.0)
-                    elif tlm_age > TLM_LINK_LOST_S or self.controller.fc_handoff:
-                        pass
-                    else:
-                        thr_l_out = self.cal.force_to_throttle(float(out.edf_forces_n[0]), "L", live_vbat) if out.edf_active else 0.0
-                        thr_r_out = self.cal.force_to_throttle(float(out.edf_forces_n[1]), "R", live_vbat) if out.edf_active else 0.0
-                        thr_l_out = max(0.0, min(self.max_throttle, thr_l_out))
-                        thr_r_out = max(0.0, min(self.max_throttle, thr_r_out))
-                        tilt_l_out = float(out.tilt_rad[0]) if out.edf_active else 0.0
-                        tilt_r_out = float(out.tilt_rad[1]) if out.edf_active else 0.0
-                        self.pico.send_command(
-                            PicoMode.FLIGHT, thr_l_out, thr_r_out, tilt_l_out, tilt_r_out,
-                            enable=True, read_back=False,
-                        )
-                        self.spool.step(
-                            self.cal.throttle_to_force(thr_l_out, "L", live_vbat),
-                            self.cal.throttle_to_force(thr_r_out, "R", live_vbat),
-                            elapsed_s,
-                        )
-                        self._last_tilt_cmd = (tilt_l_out, tilt_r_out)
-                        self._last_thr_cmd = (thr_l_out, thr_r_out)
-                        self._last_force_cmd = (float(out.edf_forces_n[0]), float(out.edf_forces_n[1]))
-                except (OSError, ValueError):
-                    self._i2c_errors += 1
+                if not self.arm.requested or self.controller.killed:
+                    io_action = ("idle", PicoMode.FLIGHT)
+                    self.spool.reset()
+                    self._last_tilt_cmd = (0.0, 0.0)
+                    self._last_thr_cmd = (0.0, 0.0)
+                    self._last_force_cmd = (0.0, 0.0)
+                elif tlm.phase == PicoPhase.LOCKED:
+                    io_action = ("idle", PicoMode.FLIGHT)
+                    self.spool.reset()
+                    self._last_tilt_cmd = (0.0, 0.0)
+                    self._last_thr_cmd = (0.0, 0.0)
+                    self._last_force_cmd = (0.0, 0.0)
+                elif tlm.phase in (PicoPhase.IDLE, PicoPhase.ARMING):
+                    io_action = ("cmd", PicoMode.FLIGHT, 0.0, 0.0, 0.0, 0.0)
+                    self.spool.reset()
+                    self._last_tilt_cmd = (0.0, 0.0)
+                    self._last_thr_cmd = (0.0, 0.0)
+                    self._last_force_cmd = (0.0, 0.0)
+                elif tlm_age > TLM_LINK_LOST_S or self.controller.fc_handoff:
+                    pass
+                else:
+                    thr_l_out = self.cal.force_to_throttle(float(out.edf_forces_n[0]), "L", live_vbat) if out.edf_active else 0.0
+                    thr_r_out = self.cal.force_to_throttle(float(out.edf_forces_n[1]), "R", live_vbat) if out.edf_active else 0.0
+                    thr_l_out = max(0.0, min(self.max_throttle, thr_l_out))
+                    thr_r_out = max(0.0, min(self.max_throttle, thr_r_out))
+                    tilt_l_out = float(out.tilt_rad[0]) if out.edf_active else 0.0
+                    tilt_r_out = float(out.tilt_rad[1]) if out.edf_active else 0.0
+                    io_action = ("cmd", PicoMode.FLIGHT, thr_l_out, thr_r_out, tilt_l_out, tilt_r_out)
+                    self.spool.step(
+                        self.cal.throttle_to_force(thr_l_out, "L", live_vbat),
+                        self.cal.throttle_to_force(thr_r_out, "R", live_vbat),
+                        elapsed_s,
+                    )
+                    self._last_tilt_cmd = (tilt_l_out, tilt_r_out)
+                    self._last_thr_cmd = (thr_l_out, thr_r_out)
+                    self._last_force_cmd = (float(out.edf_forces_n[0]), float(out.edf_forces_n[1]))
             else:
                 if self.arm.requested and tlm.phase == PicoPhase.ACTIVE:
                     if not tlm_fresh or not tlm.imu_ok:
@@ -942,42 +980,68 @@ class FlightWebRuntime:
                         self._log("err", "台架遥测失效，已撤销使能")
                     else:
                         self._advance_sweep(tlm, now)
-                try:
-                    if not self.arm.requested or self.controller.killed:
-                        self.pico.send_idle(mode=PicoMode.BENCH_SAFE, idle_servo_torque=False, read_back=False)
-                        self.spool.reset()
-                        self._bench_sweep_start_s = None
-                        self._last_tilt_cmd = (0.0, 0.0)
-                        self._last_thr_cmd = (0.0, 0.0)
-                        self._last_force_cmd = (0.0, 0.0)
-                    elif tlm.phase == PicoPhase.LOCKED:
-                        self.pico.send_idle(mode=PicoMode.BENCH_SAFE, idle_servo_torque=False, read_back=False)
-                        self._last_tilt_cmd = (0.0, 0.0)
-                        self._last_thr_cmd = (0.0, 0.0)
-                    elif tlm.phase in (PicoPhase.IDLE, PicoPhase.ARMING):
-                        self.pico.send_command(PicoMode.BENCH_SAFE, 0.0, 0.0, 0.0, 0.0, enable=True, read_back=False)
-                        self._last_tilt_cmd = (0.0, 0.0)
-                        self._last_thr_cmd = (0.0, 0.0)
+                if not self.arm.requested or self.controller.killed:
+                    io_action = ("idle", PicoMode.BENCH_SAFE)
+                    self.spool.reset()
+                    self._bench_sweep_start_s = None
+                    self._bench_out_l_deg = self._bench_tilt_l_deg
+                    self._bench_out_r_deg = self._bench_tilt_r_deg
+                    self._last_tilt_cmd = (0.0, 0.0)
+                    self._last_thr_cmd = (0.0, 0.0)
+                    self._last_force_cmd = (0.0, 0.0)
+                elif tlm.phase == PicoPhase.LOCKED:
+                    io_action = ("idle", PicoMode.BENCH_SAFE)
+                    self._bench_out_l_deg = self._bench_tilt_l_deg
+                    self._bench_out_r_deg = self._bench_tilt_r_deg
+                    self._last_tilt_cmd = (0.0, 0.0)
+                    self._last_thr_cmd = (0.0, 0.0)
+                elif tlm.phase in (PicoPhase.IDLE, PicoPhase.ARMING):
+                    io_action = ("cmd", PicoMode.BENCH_SAFE, 0.0, 0.0, 0.0, 0.0)
+                    self._bench_out_l_deg = 0.0
+                    self._bench_out_r_deg = 0.0
+                    self._last_tilt_cmd = (0.0, 0.0)
+                    self._last_thr_cmd = (0.0, 0.0)
+                else:
+                    if self._bench_sweep_start_s is not None:
+                        tl_d, tr_d, _ = BENCH_SWEEP[self._bench_sweep_stage]
+                        self._bench_out_l_deg = tl_d
+                        self._bench_out_r_deg = tr_d
+                        thr_l_out, thr_r_out = 0.0, 0.0
                     else:
-                        if self._bench_sweep_start_s is not None:
-                            tl_d, tr_d, _ = BENCH_SWEEP[self._bench_sweep_stage]
-                            thr_l_out, thr_r_out = 0.0, 0.0
-                        else:
-                            tl_d = max(-BENCH_MAX_TILT_DEG, min(BENCH_MAX_TILT_DEG, self._bench_tilt_l_deg))
-                            tr_d = max(-BENCH_MAX_TILT_DEG, min(BENCH_MAX_TILT_DEG, self._bench_tilt_r_deg))
-                        tilt_l_out = math.radians(tl_d)
-                        tilt_r_out = math.radians(tr_d)
-                        self.pico.send_command(
-                            PicoMode.BENCH_SAFE, thr_l_out, thr_r_out, tilt_l_out, tilt_r_out,
-                            enable=True, read_back=False,
-                        )
-                        self._last_tilt_cmd = (tilt_l_out, tilt_r_out)
-                        self._last_thr_cmd = (thr_l_out, thr_r_out)
-                        self._last_force_cmd = (0.0, 0.0)
-                except (OSError, ValueError):
-                    self._i2c_errors += 1
+                        target_l = max(-BENCH_MAX_TILT_DEG, min(BENCH_MAX_TILT_DEG, self._bench_tilt_l_deg))
+                        target_r = max(-BENCH_MAX_TILT_DEG, min(BENCH_MAX_TILT_DEG, self._bench_tilt_r_deg))
+                        dl = target_l - self._bench_out_l_deg
+                        dr = target_r - self._bench_out_r_deg
+                        self._bench_out_l_deg = target_l if abs(dl) < 0.05 else self._bench_out_l_deg + 0.40 * dl
+                        self._bench_out_r_deg = target_r if abs(dr) < 0.05 else self._bench_out_r_deg + 0.40 * dr
+                        tl_d = self._bench_out_l_deg
+                        tr_d = self._bench_out_r_deg
+                    tilt_l_out = math.radians(tl_d)
+                    tilt_r_out = math.radians(tr_d)
+                    io_action = ("cmd", PicoMode.BENCH_SAFE, thr_l_out, thr_r_out, tilt_l_out, tilt_r_out)
+                    self._last_tilt_cmd = (tilt_l_out, tilt_r_out)
+                    self._last_thr_cmd = (thr_l_out, thr_r_out)
+                    self._last_force_cmd = (0.0, 0.0)
 
             self._refresh_snapshot_locked(tlm, st, now, out=out)
+
+        if confirm_indoor_kill_label is not None:
+            with self._pico_lock, self._lock:
+                self._confirm_fc_stop_locked(confirm_indoor_kill_label)
+        elif io_action is not None:
+            write_err = False
+            with self._pico_lock:
+                try:
+                    if io_action[0] == "idle":
+                        self.pico.send_idle(mode=io_action[1], idle_servo_torque=False, read_back=False)
+                    else:
+                        _, m_out, tl_o, tr_o, al_o, ar_o = io_action
+                        self.pico.send_command(m_out, tl_o, tr_o, al_o, ar_o, enable=True, read_back=False)
+                except (OSError, ValueError):
+                    write_err = True
+            if write_err:
+                with self._lock:
+                    self._i2c_errors += 1
 
     def _refresh_snapshot_locked(self, tlm: PicoTelemetry | None, st, now: float, out=None) -> None:
         prearm = self._evaluate_prearm_locked(tlm, now)
@@ -1114,6 +1178,8 @@ class FlightWebRuntime:
             "bench": {
                 "tilt_l_deg": round(self._bench_tilt_l_deg, 1),
                 "tilt_r_deg": round(self._bench_tilt_r_deg, 1),
+                "neutral_l_deg": round(self.pico.tilt_neutral_offset_deg[0], 1),
+                "neutral_r_deg": round(self.pico.tilt_neutral_offset_deg[1], 1),
                 "sweep_active": self._bench_sweep_start_s is not None,
             },
             "auto_trim": {
@@ -1127,12 +1193,17 @@ class FlightWebRuntime:
             "imu_checks": dict(self._imu_checks),
             "events": list(self._events)[-20:],
         }
+        self._snapshot_bytes = json.dumps(self._snapshot, ensure_ascii=False).encode("utf-8")
 
     # --- Public API Actions (called from HTTP handler threads) ---
 
     def get_snapshot(self) -> dict[str, Any]:
         with self._lock:
             return dict(self._snapshot)
+
+    def get_snapshot_bytes(self) -> bytes:
+        with self._lock:
+            return self._snapshot_bytes
 
     def heartbeat(self, client_id: str | None, rx_time_s: float | None) -> dict[str, Any]:
         with self._lock:
@@ -1153,7 +1224,7 @@ class FlightWebRuntime:
         mode_u = str(mode_name).upper()
         if mode_u not in ("BENCH_SAFE", "FLIGHT"):
             return 400, {"ok": False, "error": f"不支持的模式: {mode_name}"}
-        with self._lock:
+        with self._pico_lock, self._lock:
             if self.controller.killed:
                 return 409, {"ok": False, "error": "处于急停锁定状态，请先点「复位急停」后再切换运行模式"}
             tlm = self.pico.last_telemetry
@@ -1172,6 +1243,8 @@ class FlightWebRuntime:
             self.pico_mode = target
             self._bench_tilt_l_deg = 0.0
             self._bench_tilt_r_deg = 0.0
+            self._bench_out_l_deg = 0.0
+            self._bench_out_r_deg = 0.0
             self._bench_sweep_start_s = None
             self.controller.reset()
             self._log("info", f"已切换至 {'悬停试飞 (FLIGHT)' if mode_u == 'FLIGHT' else '台架联调 (BENCH_SAFE)'} 模式")
@@ -1253,6 +1326,7 @@ class FlightWebRuntime:
             self._takeoff_pulse_until_s = 0.0
             self._bench_sweep_start_s = None
             self._bench_tilt_l_deg = self._bench_tilt_r_deg = 0.0
+            self._bench_out_l_deg = self._bench_out_r_deg = 0.0
             self.controller.reset()
             self.arm.requested = True
             self.arm.engaged = False
@@ -1260,7 +1334,7 @@ class FlightWebRuntime:
             return 200, {"ok": True}
 
     def disarm_request(self, client_id: str | None) -> tuple[int, dict[str, Any]]:
-        with self._lock:
+        with self._pico_lock, self._lock:
             if not self._is_control_owner_locked(client_id):
                 return 409, {"ok": False, "error": "仅主控端可上锁"}
             if self.controller.phase != "ground" or self.controller.fc_handoff or self.pico.inherited_flight:
@@ -1280,7 +1354,7 @@ class FlightWebRuntime:
             return 200, {"ok": True, "fc_confirmed": True, "phase": phase}
 
     def estop(self) -> tuple[int, dict[str, Any]]:
-        with self._lock:
+        with self._pico_lock, self._lock:
             self.controller.killed = True
             self.controller.kill_reason = "operator_estop"
             self.arm.kill()
@@ -1435,6 +1509,102 @@ class FlightWebRuntime:
                 self._log("info", "开始台架舵机自动摆动自检（0% 油门，+10°/-10°/差动/回中）")
             return 200, {"ok": True}
 
+    def servo_neutral_action(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        action = str(payload.get("action", "set")).lower()
+        side = str(payload.get("side", "both")).upper()
+        if side not in ("BOTH", "L", "R"):
+            return 400, {"ok": False, "error": f"不支持的舵机选择: {side}"}
+        with self._lock:
+            cid = payload.get("client_id")
+            if not self._is_control_owner_locked(cid):
+                return 409, {"ok": False, "error": f"当前控制权由主控端 ({self.active_client_id}) 持有"}
+
+            if action == "reset":
+                if self.arm.requested and self.pico_mode == PicoMode.FLIGHT:
+                    return 409, {"ok": False, "error": "FLIGHT 解锁状态下禁止清除舵机中位，请先上锁"}
+                cur_l, cur_r = self.pico.tilt_neutral_offset_deg
+                new_l = 0.0 if side in ("BOTH", "L") else cur_l
+                new_r = 0.0 if side in ("BOTH", "R") else cur_r
+                self.pico.set_tilt_neutral_offset_deg(new_l, new_r)
+                if side in ("BOTH", "L"):
+                    self._bench_tilt_l_deg = 0.0
+                    self._bench_out_l_deg = 0.0
+                if side in ("BOTH", "R"):
+                    self._bench_tilt_r_deg = 0.0
+                    self._bench_out_r_deg = 0.0
+                self._bench_sweep_start_s = None
+                if self.cfg.servo_neutral_file:
+                    p = Path(self.cfg.servo_neutral_file)
+                    if new_l == 0.0 and new_r == 0.0:
+                        try:
+                            if p.exists():
+                                p.unlink()
+                        except OSError:
+                            pass
+                    else:
+                        save_servo_neutral_deg(p, new_l, new_r)
+                self._log("info", f"已重置舵机中位偏置: L={new_l:+.1f}°, R={new_r:+.1f}°")
+                return 200, {
+                    "ok": True,
+                    "tilt_l_offset_deg": round(new_l, 1),
+                    "tilt_r_offset_deg": round(new_r, 1),
+                }
+
+            if action != "set":
+                return 400, {"ok": False, "error": f"未知操作: {action}"}
+
+            if self.pico_mode != PicoMode.BENCH_SAFE:
+                return 409, {"ok": False, "error": "仅在 BENCH_SAFE 模式下可设置舵机中位"}
+            tlm = self.pico.last_telemetry
+            if not self.arm.requested or tlm is None or tlm.phase != PicoPhase.ACTIVE:
+                return 409, {"ok": False, "error": "请先解锁台架并拖动舵机到竖直居中位置后再设置中位"}
+            if not self._read_ok:
+                return 503, {"ok": False, "error": "飞控遥测无效，无法读取当前舵机位置"}
+
+            raw_l, raw_r = self.pico.last_raw_tilt_deg
+            cur_l, cur_r = self.pico.tilt_neutral_offset_deg
+            if side in ("BOTH", "L") and (not tlm.servo_l_ok or raw_l is None):
+                return 409, {"ok": False, "error": "左舵机 (ID 21) 未在线，无法设置中位"}
+            if side in ("BOTH", "R") and (not tlm.servo_r_ok or raw_r is None):
+                return 409, {"ok": False, "error": "右舵机 (ID 22) 未在线，无法设置中位"}
+
+            new_l = round(float(raw_l), 1) if side in ("BOTH", "L") else round(cur_l, 1)
+            new_r = round(float(raw_r), 1) if side in ("BOTH", "R") else round(cur_r, 1)
+            if abs(new_l) > MAX_TILT_NEUTRAL_OFFSET_DEG or abs(new_r) > MAX_TILT_NEUTRAL_OFFSET_DEG:
+                return 409, {
+                    "ok": False,
+                    "error": (
+                        f"当前物理偏置 (L={new_l:+.1f}°, R={new_r:+.1f}°) 超出 ±{MAX_TILT_NEUTRAL_OFFSET_DEG:.0f}° 范围，"
+                        "请先重装舵盘机械对正"
+                    ),
+                }
+
+            self.pico.set_tilt_neutral_offset_deg(new_l, new_r)
+            if side in ("BOTH", "L"):
+                self._bench_tilt_l_deg = 0.0
+                self._bench_out_l_deg = 0.0
+            if side in ("BOTH", "R"):
+                self._bench_tilt_r_deg = 0.0
+                self._bench_out_r_deg = 0.0
+            self._bench_sweep_start_s = None
+            if self.cfg.servo_neutral_file:
+                save_servo_neutral_deg(self.cfg.servo_neutral_file, new_l, new_r)
+
+            warn = ""
+            if max(abs(new_l), abs(new_r)) > 8.0:
+                warn = "偏置大于 ±8°，建议后续拆装舵盘机械对正一齿以保留更大台架行程"
+            self._log(
+                "ok",
+                f"已将当前位置设为舵机中位: L={new_l:+.1f}°, R={new_r:+.1f}°"
+                + (f"（{warn}）" if warn else ""),
+            )
+            return 200, {
+                "ok": True,
+                "tilt_l_offset_deg": new_l,
+                "tilt_r_offset_deg": new_r,
+                "warning": warn,
+            }
+
     def run_imu_check(self, step: str) -> tuple[int, dict[str, Any]]:
         if step not in ("flat", "nose_up", "left_up"):
             return 400, {"ok": False, "error": f"不支持的 IMU 检测项: {step}"}
@@ -1488,6 +1658,7 @@ class FlightWebRuntime:
 def _make_handler(runtime: FlightWebRuntime):
     class FlightWebHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        disable_nagle_algorithm = True
 
         def handle(self) -> None:
             try:
@@ -1541,7 +1712,13 @@ def _make_handler(runtime: FlightWebRuntime):
                 self._send_static("app.js", "application/javascript; charset=utf-8")
                 return
             if path == "/api/state":
-                self._send_json(200, runtime.get_snapshot())
+                body = runtime.get_snapshot_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
                 return
             if path == "/api/stream":
                 self.send_response(200)
@@ -1552,8 +1729,7 @@ def _make_handler(runtime: FlightWebRuntime):
                 self.end_headers()
                 try:
                     while not runtime._stop_evt.is_set():
-                        payload = json.dumps(runtime.get_snapshot(), ensure_ascii=False)
-                        chunk = f"data: {payload}\n\n".encode("utf-8")
+                        chunk = b"data: " + runtime.get_snapshot_bytes() + b"\n\n"
                         self.wfile.write(chunk)
                         self.wfile.flush()
                         time.sleep(0.05)  # 20 Hz UI telemetry push
@@ -1605,6 +1781,9 @@ def _make_handler(runtime: FlightWebRuntime):
             elif path == "/api/bench":
                 code, res = runtime.set_bench_control(body)
                 self._send_json(code, res)
+            elif path == "/api/bench/neutral":
+                code, res = runtime.servo_neutral_action(body)
+                self._send_json(code, res)
             elif path == "/api/check/imu":
                 code, res = runtime.run_imu_check(str(body.get("step", "")))
                 self._send_json(code, res)
@@ -1623,6 +1802,7 @@ def _make_handler(runtime: FlightWebRuntime):
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 64
 
 
 def serve_web_console(cfg: WebConsoleConfig) -> int:

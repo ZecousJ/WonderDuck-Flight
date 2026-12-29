@@ -678,6 +678,38 @@ input[type="range"] {
   gap: 6px;
 }
 
+.neutral-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.neutral-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.neutral-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hw-text-secondary);
+}
+
+.neutral-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.neutral-hint {
+  font-size: 11px;
+  color: var(--hw-text-muted);
+  line-height: 1.4;
+}
+
 .hold-grid-3 {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

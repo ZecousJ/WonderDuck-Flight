@@ -16,6 +16,18 @@
   // Held pilot controls (flight)
   const flightHold = { up: 0, down: 0, vx: 0, strafe: 0, wz: 0 };
   let flightHoldTimer = null;
+  let flightHoldInFlight = false;
+  let heartbeatInFlight = false;
+
+  // Coalesced single-in-flight bench tilt sender (prevents HTTP connection starvation & heartbeat timeout)
+  const BENCH_TILT_MIN_INTERVAL_MS = 25;
+  let benchTiltInFlight = false;
+  let benchTiltPending = null;
+  let benchTiltLastSentMs = 0;
+  let benchTiltTimer = null;
+  let draggingTilt = false;
+  let lastPrearmHtml = '';
+  let lastLogHtml = '';
 
   const $ = (id) => document.getElementById(id);
   let controlSeq = 0;
@@ -84,17 +96,29 @@
 
   setInterval(() => {
     if (sseConnected && !streamLive()) streamLost('遥测中断');
-    if (isPilot()) {
+    if (isPilot() && !heartbeatInFlight) {
+      heartbeatInFlight = true;
       fetch('/api/heartbeat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ client_id: clientId, rx_time_s: lastSnap.fc.rx_time_s }),
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => {
+        heartbeatInFlight = false;
+      });
     }
-  }, 200);
+  }, 150);
 
   // ---------- Deadman release on blur / hide ----------
+  function clearBenchTiltQueue() {
+    benchTiltPending = null;
+    if (benchTiltTimer) {
+      clearTimeout(benchTiltTimer);
+      benchTiltTimer = null;
+    }
+  }
   function releaseAllHolds() {
+    clearBenchTiltQueue();
+    draggingTilt = false;
     stopFlightHold();
   }
   window.addEventListener('blur', releaseAllHolds);
@@ -252,12 +276,16 @@
     // Pre-arm checklist
     const pre = s.prearm || { items: [], can_arm_flight: false, can_arm_bench: false };
     const grid = $('prearmGrid');
-    grid.innerHTML = (pre.items || []).map((it) => `
+    const preHtml = (pre.items || []).map((it) => `
       <div class="gate-item ${it.ok == null ? '' : it.ok ? 'ok' : 'fail'}">
         <span class="gate-name"><span class="dot-inline ${it.ok == null ? '' : it.ok ? 'ok' : 'err'}"></span>${it.label}</span>
         <span class="gate-detail hw-tabular-nums">${it.detail}</span>
       </div>
     `).join('');
+    if (preHtml !== lastPrearmHtml) {
+      grid.innerHTML = preHtml;
+      lastPrearmHtml = preHtml;
+    }
 
     const badge = $('prearmBadge');
     if (pre.can_arm_flight) {
@@ -280,6 +308,48 @@
       $(id).disabled = !isBenchPilot;
     }
     document.querySelectorAll('[data-tilt]').forEach((btn) => { btn.disabled = !isBenchPilot; });
+
+    // Bench tilt sliders & neutral offset sync
+    const b = s.bench || {};
+    const neuL = Number(b.neutral_l_deg || 0);
+    const neuR = Number(b.neutral_r_deg || 0);
+    if ($('badgeNeutral')) {
+      $('badgeNeutral').textContent = `L ${neuL >= 0 ? '+' : ''}${neuL.toFixed(1)}° / R ${neuR >= 0 ? '+' : ''}${neuR.toFixed(1)}°`;
+      $('badgeNeutral').className = (neuL !== 0 || neuR !== 0) ? 'badge ok hw-tabular-nums' : 'badge hw-tabular-nums';
+    }
+    const hintEl = document.querySelector('.neutral-hint');
+    if (hintEl) {
+      if (Math.abs(neuL) > 8 || Math.abs(neuR) > 8) {
+        const lMin = Math.max(-15, -15 - neuL).toFixed(1);
+        const lMax = Math.min(15, 15 - neuL).toFixed(1);
+        const rMin = Math.max(-15, -15 - neuR).toFixed(1);
+        const rMax = Math.min(15, 15 - neuR).toFixed(1);
+        hintEl.textContent = `⚠ 偏置较大，受飞控台架 ±15° 原始硬限位约束，当前台架可用范围：左 [${lMin}°..+${lMax}°] / 右 [${rMin}°..+${rMax}°]。建议把舵盘花键重套调正 1 齿 (15°)。`;
+      } else {
+        hintEl.textContent = '取消勾选「左右联动」→ 分别拖左/右舵机使电机架竖直向上 → 点「设为当前中位」。';
+      }
+    }
+    if ($('btnSetNeutral')) {
+      $('btnSetNeutral').disabled = !(isBenchPilot && fc && fc.servo_l_ok && fc.servo_r_ok);
+    }
+    if ($('btnResetNeutral')) {
+      const hasNeutral = Math.abs(neuL) > 1e-6 || Math.abs(neuR) > 1e-6;
+      const inFlightArmed = s.mode === 'FLIGHT' && Boolean(s.arm_requested);
+      const nonOwnerArmed = Boolean(s.arm_requested) && !isPilot();
+      $('btnResetNeutral').disabled = !streamLive() || !hasNeutral || inFlightArmed || nonOwnerArmed;
+    }
+    if (!draggingTilt && !benchTiltInFlight && !benchTiltPending && b.tilt_l_deg !== undefined && b.tilt_r_deg !== undefined) {
+      const bl = Number(b.tilt_l_deg);
+      const br = Number(b.tilt_r_deg);
+      if (document.activeElement !== $('sldTiltL')) {
+        $('sldTiltL').value = bl;
+        $('lblTiltL').textContent = `${bl >= 0 ? '+' : ''}${bl.toFixed(1)}°`;
+      }
+      if (document.activeElement !== $('sldTiltR')) {
+        $('sldTiltR').value = br;
+        $('lblTiltR').textContent = `${br >= 0 ? '+' : ''}${br.toFixed(1)}°`;
+      }
+    }
     $('btnFlightArm').disabled = localEstopUnconfirmed || estopPending || !streamLive() || lockMode || !pre.can_arm_flight;
     $('btnFlightDisarm').disabled = !isPilot() || !onGround || s.safety.fc_handoff;
     $('btnHoldUp').disabled = !manual || (onGround && !pre.can_launch);
@@ -366,9 +436,13 @@
     // Event log
     const logEl = $('eventLog');
     const evs = s.events || [];
-    logEl.innerHTML = evs.slice().reverse().map((e) => (
+    const logHtml = evs.slice().reverse().map((e) => (
       `<div class="log-line ${e.level || 'info'}"><span class="log-ts">${e.ts}</span>${escapeHtml(e.msg)}</div>`
     )).join('');
+    if (logHtml !== lastLogHtml) {
+      logEl.innerHTML = logHtml;
+      lastLogHtml = logHtml;
+    }
   }
 
   function escapeHtml(str) {
@@ -451,33 +525,130 @@
     if (r.ok) showToast('换电已确认，保持上锁', 'ok');
   });
 
-  function sendBenchTilt(lDeg, rDeg) {
-    $('sldTiltL').value = lDeg;
-    $('sldTiltR').value = rDeg;
-    $('lblTiltL').textContent = `${lDeg >= 0 ? '+' : ''}${Number(lDeg).toFixed(1)}°`;
-    $('lblTiltR').textContent = `${rDeg >= 0 ? '+' : ''}${Number(rDeg).toFixed(1)}°`;
-    apiPost('/api/bench', { tilt_l_deg: Number(lDeg), tilt_r_deg: Number(rDeg) });
+  async function flushBenchTilt() {
+    if (benchTiltInFlight || !benchTiltPending) return;
+    if (!inControl('BENCH_SAFE')) {
+      clearBenchTiltQueue();
+      return;
+    }
+    const waitMs = BENCH_TILT_MIN_INTERVAL_MS - (performance.now() - benchTiltLastSentMs);
+    if (waitMs > 0) {
+      if (!benchTiltTimer) {
+        benchTiltTimer = setTimeout(() => {
+          benchTiltTimer = null;
+          flushBenchTilt();
+        }, waitMs);
+      }
+      return;
+    }
+    const payload = benchTiltPending;
+    benchTiltPending = null;
+    benchTiltInFlight = true;
+    benchTiltLastSentMs = performance.now();
+    try {
+      const resp = await fetch('/api/bench', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_id: clientId, ...payload }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.ok === false) {
+        const errMsg = data.error || data.message || `请求失败 (${resp.status})`;
+        if (!benchTiltPending) showToast(errMsg, 'err');
+      }
+    } catch (err) {
+      if (!benchTiltPending) showToast('网络通信中断: ' + err.message, 'err');
+    } finally {
+      benchTiltInFlight = false;
+      if (benchTiltPending) flushBenchTilt();
+    }
+  }
+
+  function sendBenchTilt(lDeg, rDeg, immediate = false) {
+    const l = Number(lDeg);
+    const r = Number(rDeg);
+    $('sldTiltL').value = l;
+    $('sldTiltR').value = r;
+    $('lblTiltL').textContent = `${l >= 0 ? '+' : ''}${l.toFixed(1)}°`;
+    $('lblTiltR').textContent = `${r >= 0 ? '+' : ''}${r.toFixed(1)}°`;
+    benchTiltPending = { tilt_l_deg: l, tilt_r_deg: r };
+    if (immediate) {
+      if (benchTiltTimer) {
+        clearTimeout(benchTiltTimer);
+        benchTiltTimer = null;
+      }
+      benchTiltLastSentMs = 0;
+    }
+    flushBenchTilt();
+  }
+
+  for (const id of ['sldTiltL', 'sldTiltR']) {
+    $(id).addEventListener('pointerdown', () => { draggingTilt = true; });
+    $(id).addEventListener('pointerup', () => { draggingTilt = false; });
+    $(id).addEventListener('pointercancel', () => { draggingTilt = false; });
+    $(id).addEventListener('change', () => { draggingTilt = false; });
   }
 
   $('sldTiltL').addEventListener('input', (e) => {
     const v = Number(e.target.value);
     const r = $('chkSyncTilt').checked ? v : Number($('sldTiltR').value);
-    sendBenchTilt(v, r);
+    sendBenchTilt(v, r, false);
   });
   $('sldTiltR').addEventListener('input', (e) => {
     const v = Number(e.target.value);
     const l = $('chkSyncTilt').checked ? v : Number($('sldTiltL').value);
-    sendBenchTilt(l, v);
+    sendBenchTilt(l, v, false);
   });
 
   document.querySelectorAll('[data-tilt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const [l, r] = btn.dataset.tilt.split(',').map(Number);
-      sendBenchTilt(l, r);
+      sendBenchTilt(l, r, true);
     });
   });
 
-  $('btnBenchSweep').addEventListener('click', () => apiPost('/api/bench', { start_sweep: true }));
+  $('btnBenchSweep').addEventListener('click', () => {
+    clearBenchTiltQueue();
+    apiPost('/api/bench', { start_sweep: true });
+  });
+
+  if ($('btnSetNeutral')) {
+    $('btnSetNeutral').addEventListener('click', async () => {
+      if (benchTiltPending) {
+        if (benchTiltTimer) { clearTimeout(benchTiltTimer); benchTiltTimer = null; }
+        benchTiltLastSentMs = 0;
+        await flushBenchTilt();
+      }
+      const r = await apiPost('/api/bench/neutral', { action: 'set', side: 'both' });
+      if (r.ok) {
+        clearBenchTiltQueue();
+        draggingTilt = false;
+        $('sldTiltL').value = 0;
+        $('sldTiltR').value = 0;
+        $('lblTiltL').textContent = '+0.0°';
+        $('lblTiltR').textContent = '+0.0°';
+        const ol = Number(r.data.tilt_l_offset_deg || 0);
+        const or_ = Number(r.data.tilt_r_offset_deg || 0);
+        const baseMsg = `已设为中位 (L ${ol >= 0 ? '+' : ''}${ol.toFixed(1)}° / R ${or_ >= 0 ? '+' : ''}${or_.toFixed(1)}°)`;
+        showToast(r.data.warning ? `${baseMsg} · ${r.data.warning}` : baseMsg, r.data.warning ? 'warn' : 'ok');
+      }
+    });
+  }
+
+  if ($('btnResetNeutral')) {
+    $('btnResetNeutral').addEventListener('click', async () => {
+      if (!window.confirm('确认清除已保存的舵机中位偏置，恢复原始 0°？')) return;
+      clearBenchTiltQueue();
+      const r = await apiPost('/api/bench/neutral', { action: 'reset', side: 'both' });
+      if (r.ok) {
+        $('sldTiltL').value = 0;
+        $('sldTiltR').value = 0;
+        $('lblTiltL').textContent = '+0.0°';
+        $('lblTiltR').textContent = '+0.0°';
+        showToast('已清除舵机中位偏置', 'ok');
+      }
+    });
+  }
 
   // ---------- Flight Controls ----------
   $('btnFlightArm').addEventListener('click', () => apiPost('/api/arm'));
@@ -518,13 +689,16 @@
   });
 
   function pushFlightHold() {
-    if (localEstopUnconfirmed || estopPending) return;
+    if (localEstopUnconfirmed || estopPending || flightHoldInFlight) return;
     if (!inControl('FLIGHT') && Object.values(flightHold).some(Boolean)) return stopFlightHold();
+    flightHoldInFlight = true;
     fetch('/api/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ client_id: clientId, ...controlStamp(), ...flightHold }),
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      flightHoldInFlight = false;
+    });
   }
 
   function ensureFlightHoldLoop() {

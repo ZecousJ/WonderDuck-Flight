@@ -15,10 +15,11 @@ so it runs on RK3566/RK3588 with zero third-party dependencies, and provides
 from __future__ import annotations
 
 import ctypes
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum
 import errno
 import glob
+import json
 import math
 import os
 from pathlib import Path
@@ -41,11 +42,43 @@ CMD_LEN_V3 = 12
 TLM_LEN_V3 = 32
 TLM_LEN_V4 = 36
 SERVO_ANGLE_UNKNOWN = -32768
+MAX_TILT_NEUTRAL_OFFSET_DEG = 15.0
 
 USB_SYNC = b"\xAA\x55"
 USB_POLL_FRAME = b"\xAA\x55\xD3\x5A"
 USB_POLL_FRAME_V4 = b"\xAA\x55\xD4\x5A"
 STM32_USB_VID = "0483"
+
+
+def clamp_tilt_neutral_deg(deg: float) -> float:
+    return max(-MAX_TILT_NEUTRAL_OFFSET_DEG, min(MAX_TILT_NEUTRAL_OFFSET_DEG, float(deg)))
+
+
+def load_servo_neutral_deg(path: str | Path | None) -> tuple[float, float]:
+    if not path:
+        return 0.0, 0.0
+    p = Path(path)
+    if not p.is_file():
+        return 0.0, 0.0
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return 0.0, 0.0
+    return (
+        clamp_tilt_neutral_deg(float(data.get("tilt_l_offset_deg", 0.0))),
+        clamp_tilt_neutral_deg(float(data.get("tilt_r_offset_deg", 0.0))),
+    )
+
+
+def save_servo_neutral_deg(path: str | Path, left_deg: float, right_deg: float) -> None:
+    p = Path(path)
+    payload = {
+        "tilt_l_offset_deg": round(clamp_tilt_neutral_deg(left_deg), 2),
+        "tilt_r_offset_deg": round(clamp_tilt_neutral_deg(right_deg), 2),
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    tmp = p.with_suffix(p.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(p)
 
 _I2C_RDWR = 0x0707
 _I2C_M_RD = 0x0001
@@ -776,15 +809,48 @@ class PicoFlightLink:
         transport: I2CTransport,
         addr: int = I2C_ADDR_DEFAULT,
         max_throttle_cap: float = 1.0,
+        tilt_offset_l_deg: float = 0.0,
+        tilt_offset_r_deg: float = 0.0,
     ):
         self.transport = transport
         self.addr = addr
         self.max_throttle_cap = max(0.0, min(1.0, float(max_throttle_cap)))
         self.seq = 0
         self.last_telemetry: PicoTelemetry | None = None
+        self.last_raw_tilt_deg: tuple[float | None, float | None] = (None, None)
         self.inherited_flight = False
         self._sent_command = False
         self._use_v4_tlm = isinstance(transport, LinuxUsbCdcTransport)
+        self.tilt_offset_l_rad = 0.0
+        self.tilt_offset_r_rad = 0.0
+        self.set_tilt_neutral_offset_deg(tilt_offset_l_deg, tilt_offset_r_deg)
+
+    @property
+    def tilt_neutral_offset_deg(self) -> tuple[float, float]:
+        return (math.degrees(self.tilt_offset_l_rad), math.degrees(self.tilt_offset_r_rad))
+
+    def set_tilt_neutral_offset_deg(self, left_deg: float, right_deg: float) -> None:
+        self.tilt_offset_l_rad = math.radians(clamp_tilt_neutral_deg(left_deg))
+        self.tilt_offset_r_rad = math.radians(clamp_tilt_neutral_deg(right_deg))
+        if self.last_telemetry is not None:
+            raw_l, raw_r = self.last_raw_tilt_deg
+            self.last_telemetry = replace(
+                self.last_telemetry,
+                tilt_l_rad=None if raw_l is None else (math.radians(raw_l) - self.tilt_offset_l_rad),
+                tilt_r_rad=None if raw_r is None else (math.radians(raw_r) - self.tilt_offset_r_rad),
+            )
+
+    def _apply_telemetry_offset(self, raw_tlm: PicoTelemetry) -> PicoTelemetry:
+        raw_l_deg = None if raw_tlm.tilt_l_rad is None else math.degrees(raw_tlm.tilt_l_rad)
+        raw_r_deg = None if raw_tlm.tilt_r_rad is None else math.degrees(raw_tlm.tilt_r_rad)
+        self.last_raw_tilt_deg = (raw_l_deg, raw_r_deg)
+        if self.tilt_offset_l_rad == 0.0 and self.tilt_offset_r_rad == 0.0:
+            return raw_tlm
+        return replace(
+            raw_tlm,
+            tilt_l_rad=None if raw_tlm.tilt_l_rad is None else (raw_tlm.tilt_l_rad - self.tilt_offset_l_rad),
+            tilt_r_rad=None if raw_tlm.tilt_r_rad is None else (raw_tlm.tilt_r_rad - self.tilt_offset_r_rad),
+        )
 
     def _write_with_retry(self, pkt: bytes, retries: int = 2) -> None:
         last_exc: Exception | None = None
@@ -806,7 +872,7 @@ class PicoFlightLink:
             req_len = TLM_LEN_V4 if self._use_v4_tlm else TLM_LEN_V3
             try:
                 raw = self.transport.read(self.addr, req_len)
-                tlm = unpack_tlm_v3(raw, rx_time_s=time.monotonic())
+                tlm = self._apply_telemetry_offset(unpack_tlm_v3(raw, rx_time_s=time.monotonic()))
                 if self.last_telemetry is None:
                     self.inherited_flight = tlm.flight_in_progress and not self._sent_command
                 elif tlm.phase in (PicoPhase.IDLE, PicoPhase.LOCKED):
@@ -857,8 +923,24 @@ class PicoFlightLink:
         cap = self.max_throttle_cap
         tl_pm = int(round(max(0.0, min(cap, thr_l_frac)) * 1000.0))
         tr_pm = int(round(max(0.0, min(cap, thr_r_frac)) * 1000.0))
-        al_dd = int(round(math.degrees(tilt_l_rad) * 10.0))
-        ar_dd = int(round(math.degrees(tilt_r_rad) * 10.0))
+        al_deg = math.degrees(tilt_l_rad)
+        ar_deg = math.degrees(tilt_r_rad)
+        is_neutral_arm_cmd = (
+            tl_pm == 0
+            and tr_pm == 0
+            and abs(al_deg) < 1e-6
+            and abs(ar_deg) < 1e-6
+            and (
+                self.last_telemetry is None
+                or self.last_telemetry.phase in (PicoPhase.LOCKED, PicoPhase.IDLE, PicoPhase.ARMING)
+            )
+        )
+        if enable and not is_neutral_arm_cmd:
+            raw_lim = 15.0 if mode == PicoMode.BENCH_SAFE else 90.0
+            al_deg = max(-raw_lim, min(raw_lim, al_deg + math.degrees(self.tilt_offset_l_rad)))
+            ar_deg = max(-raw_lim, min(raw_lim, ar_deg + math.degrees(self.tilt_offset_r_rad)))
+        al_dd = int(round(al_deg * 10.0))
+        ar_dd = int(round(ar_deg * 10.0))
         if not enable:
             tl_pm = tr_pm = al_dd = ar_dd = 0
         cap_code = encode_throttle_cap_code(cap) if mode == PicoMode.FLIGHT else 0

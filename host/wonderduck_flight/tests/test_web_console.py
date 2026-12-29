@@ -981,3 +981,43 @@ def test_launch_requires_stable_home_height(console):
     ticks(10)
     assert rt.trigger_takeoff("pilot", 1, rt.pico.last_telemetry.rx_time_s)[0] == 409
     assert not rt.arm.requested and mock.thr_l_pm == mock.thr_r_pm == 0
+
+
+def test_bench_servo_neutral_calibration_and_reset(console, tmp_path):
+    rt, mock, ticks = console
+    neutral_path = tmp_path / "servo_neutral.json"
+    rt.cfg.servo_neutral_file = str(neutral_path)
+
+    # Refused while disarmed
+    assert rt.servo_neutral_action({"client_id": "pilot", "action": "set"})[0] == 409
+
+    # Arm BENCH_SAFE and drag servos to asymmetric vertical positions
+    assert rt.arm_request("pilot")[0] == 200
+    ticks(115)
+    assert rt.set_bench_control({"client_id": "pilot", "tilt_l_deg": 4.2, "tilt_r_deg": -2.7})[0] == 200
+    ticks(25)
+    assert mock.tilt_l_ddeg == 42 and mock.tilt_r_ddeg == -27
+
+    # Save current position as neutral -> zero physical jump, logical readings become 0.0
+    code, res = rt.servo_neutral_action({"client_id": "pilot", "action": "set", "side": "both"})
+    assert code == 200 and res["tilt_l_offset_deg"] == 4.2 and res["tilt_r_offset_deg"] == -2.7
+    assert neutral_path.is_file()
+    ticks(2)
+    assert mock.tilt_l_ddeg == 42 and mock.tilt_r_ddeg == -27
+    snap = rt.get_snapshot()
+    assert snap["bench"]["tilt_l_deg"] == 0.0 and snap["bench"]["tilt_r_deg"] == 0.0
+    assert snap["bench"]["neutral_l_deg"] == 4.2 and snap["bench"]["neutral_r_deg"] == -2.7
+    assert abs(snap["fc"]["tilt_l_deg"]) <= 0.1 and abs(snap["fc"]["tilt_r_deg"]) <= 0.1
+
+    # Sweep still passes with calibrated neutral
+    assert rt.set_bench_control({"client_id": "pilot", "start_sweep": True})[0] == 200
+    ticks(160)
+    assert not rt.get_snapshot()["bench"]["sweep_active"]
+    assert mock.phase == PicoPhase.ACTIVE and mock.tilt_l_ddeg == 42 and mock.tilt_r_ddeg == -27
+
+    # Reset neutral clears offsets & removes persisted file
+    code, res = rt.servo_neutral_action({"client_id": "pilot", "action": "reset", "side": "both"})
+    assert code == 200 and res["tilt_l_offset_deg"] == 0.0 and res["tilt_r_offset_deg"] == 0.0
+    assert not neutral_path.exists()
+    ticks(20)
+    assert mock.tilt_l_ddeg == 0 and mock.tilt_r_ddeg == 0

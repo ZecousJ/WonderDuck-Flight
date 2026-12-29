@@ -209,12 +209,12 @@
           </div>
           <div class="slider-row">
             <label for="sldTiltL">左舵机 L (ID 21)</label>
-            <input type="range" id="sldTiltL" min="-15" max="15" step="0.5" value="0" />
+            <input type="range" id="sldTiltL" min="-15" max="15" step="0.1" value="0" />
             <span class="hw-tabular-nums slider-val" id="lblTiltL">+0.0°</span>
           </div>
           <div class="slider-row">
             <label for="sldTiltR">右舵机 R (ID 22)</label>
-            <input type="range" id="sldTiltR" min="-15" max="15" step="0.5" value="0" />
+            <input type="range" id="sldTiltR" min="-15" max="15" step="0.1" value="0" />
             <span class="hw-tabular-nums slider-val" id="lblTiltR">+0.0°</span>
           </div>
           <div class="preset-row">
@@ -224,6 +224,18 @@
             <button class="btn btn-ghost btn-sm" data-tilt="10,-10">差动 ±10°</button>
             <button class="btn btn-outline-accent btn-sm" id="btnBenchSweep">自动摆动自检</button>
           </div>
+          <div class="safety-divider"></div>
+          <div class="neutral-bar">
+            <div class="neutral-info">
+              <span class="neutral-label">中位偏置</span>
+              <span class="badge hw-tabular-nums" id="badgeNeutral">L +0.0° / R +0.0°</span>
+            </div>
+            <div class="neutral-actions">
+              <button class="btn btn-primary btn-sm" id="btnSetNeutral" title="将当前左右舵机位置保存为 0° 竖直中位">设为当前中位</button>
+              <button class="btn btn-ghost btn-sm" id="btnResetNeutral" title="清除已保存的中位偏置，恢复原始 0°">清除中位</button>
+            </div>
+          </div>
+          <div class="neutral-hint">取消勾选「左右联动」→ 分别拖左/右舵机使电机架竖直向上 → 点「设为当前中位」。</div>
         </div>
 
       </div>

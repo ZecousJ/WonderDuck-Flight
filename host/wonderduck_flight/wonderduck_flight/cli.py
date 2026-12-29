@@ -43,6 +43,7 @@ from .pico_i2c import (
     PicoMode,
     PicoPhase,
     PicoTelemetry,
+    load_servo_neutral_deg,
     quantize_flight_throttle_cap,
 )
 from .thrust_cal import SpoolObserver, ThrustCalibration, normalize_thrust
@@ -74,6 +75,7 @@ def _resolve_transport_args(args: argparse.Namespace) -> tuple[str, str, int]:
 
 
 def _open_pico(args: argparse.Namespace, max_throttle: float = 1.0, exclusive: bool = True) -> PicoFlightLink:
+    off_l, off_r = 0.0, 0.0
     if getattr(args, "sim", False):
         transport = MockPicoTransport()
     else:
@@ -82,7 +84,24 @@ def _open_pico(args: argparse.Namespace, max_throttle: float = 1.0, exclusive: b
             transport = LinuxUsbCdcTransport(usb_port, exclusive=exclusive)
         else:
             transport = LinuxI2CTransport(i2c_bus, exclusive=exclusive)
-    return PicoFlightLink(transport, addr=args.i2c_addr, max_throttle_cap=max_throttle)
+        neutral_path = getattr(args, "servo_neutral_file", None)
+        if not neutral_path:
+            atf = getattr(args, "auto_trim_file", None)
+            cand = Path(atf).with_name("servo_neutral.json") if atf else Path("servo_neutral.json")
+            if cand.is_file():
+                neutral_path = str(cand)
+        if neutral_path:
+            try:
+                off_l, off_r = load_servo_neutral_deg(neutral_path)
+            except Exception:
+                off_l, off_r = 0.0, 0.0
+    return PicoFlightLink(
+        transport,
+        addr=args.i2c_addr,
+        max_throttle_cap=max_throttle,
+        tilt_offset_l_deg=off_l,
+        tilt_offset_r_deg=off_r,
+    )
 
 
 # Telemetry freshness for the 50 Hz flight loop (#N8).
