@@ -7,11 +7,13 @@ namespace hx {
 
 constexpr uint8_t kLeftId = 21;
 constexpr uint8_t kRightId = 22;
+constexpr uint8_t kBroadcastId = 0xFE;
 constexpr uint16_t kNeutralTick = 2048;
 
 constexpr uint8_t kInstPing = 0x01;
 constexpr uint8_t kInstRead = 0x02;
 constexpr uint8_t kInstWrite = 0x03;
+constexpr uint8_t kInstSyncWrite = 0x83;
 
 constexpr uint8_t kRegId = 5;
 constexpr uint8_t kRegOffsetL = 31;          // 2-byte NVS position calibration offset (sign bit 11)
@@ -86,6 +88,45 @@ inline size_t buildWrite(uint8_t *b, uint8_t id, uint8_t addr,
   }
   b[6 + n] = static_cast<uint8_t>(~sum);
   return 7 + n;
+}
+
+// Broadcast SYNC_WRITE (0xFE, 0x83) for two servos in one atomic frame:
+// guaranteed silent (zero status replies -> zero half-duplex bus collisions) and simultaneous.
+inline size_t buildSyncWrite2(uint8_t *b, uint8_t addr,
+                              uint8_t id1, const uint8_t *d1,
+                              uint8_t id2, const uint8_t *d2, size_t n) {
+  const uint8_t pkt_len = static_cast<uint8_t>(4u + 2u * (1u + n));
+  b[0] = 0xFF;
+  b[1] = 0xFF;
+  b[2] = kBroadcastId;
+  b[3] = pkt_len;
+  b[4] = kInstSyncWrite;
+  b[5] = addr;
+  b[6] = static_cast<uint8_t>(n);
+  size_t pos = 7;
+  b[pos++] = id1;
+  for (size_t i = 0; i < n; ++i) b[pos++] = d1[i];
+  b[pos++] = id2;
+  for (size_t i = 0; i < n; ++i) b[pos++] = d2[i];
+  unsigned sum = 0;
+  for (size_t i = 2; i < pos; ++i) sum += b[i];
+  b[pos++] = static_cast<uint8_t>(~sum);
+  return pos;
+}
+
+inline bool parseReadReply(const uint8_t *buf, size_t len, uint8_t id,
+                           uint8_t *out, uint8_t expected_n) {
+  const size_t frame_len = static_cast<size_t>(expected_n) + 6u;
+  for (size_t i = 0; i + frame_len <= len; ++i) {
+    const uint8_t *p = buf + i;
+    if (p[0] != 0xFF || p[1] != 0xFF || p[2] != id || p[3] != expected_n + 2u) continue;
+    unsigned sum = 0;
+    for (size_t j = 2; j < frame_len; ++j) sum += p[j];
+    if ((sum & 0xFFu) != 0xFFu || p[4] != 0) continue;
+    memcpy(out, p + 5, expected_n);
+    return true;
+  }
+  return false;
 }
 
 inline size_t buildRead(uint8_t *b, uint8_t id, uint8_t addr, uint8_t count) {

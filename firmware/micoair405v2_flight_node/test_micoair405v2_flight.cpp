@@ -728,6 +728,16 @@ static void testSpl06BaroAndUsbV4Telemetry() {
   assert(wd::read_i16_le(frame + 2 + 31) == 1234);
   assert((frame[2 + 33] & 0x01u) == 0x01u);
   assert(wd::crc8(frame + 2, wd::kTlmLenV4 - 1) == frame[wd::kUsbTlmFrameLenV4 - 1]);
+
+  // 4. Broadcast SYNC_WRITE (0xFE, 0x83) for dual servos
+  uint8_t sw[32] = {0};
+  const uint8_t dl[7] = {0, 0x00, 0x08, 0, 0, 0, 0};
+  const uint8_t dr[7] = {0, 0x10, 0x08, 0, 0, 0, 0};
+  const size_t sw_len = hx::buildSyncWrite2(sw, hx::kRegAccel, hx::kLeftId, dl, hx::kRightId, dr, 7);
+  assert(sw_len == 24 && sw[0] == 0xFF && sw[1] == 0xFF && sw[2] == 0xFE && sw[3] == 20 && sw[4] == 0x83);
+  unsigned sum = 0;
+  for (size_t i = 2; i < sw_len; ++i) sum += sw[i];
+  assert((sum & 0xFFu) == 0xFFu);
 }
 
 int main() {
