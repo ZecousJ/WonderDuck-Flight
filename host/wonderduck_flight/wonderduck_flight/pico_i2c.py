@@ -618,6 +618,32 @@ class LinuxUsbCdcTransport:
     def send_ascii_command(self, line: str) -> None:
         self._write_all(f"{line.strip()}\n".encode("ascii"))
 
+    def send_ascii_and_wait(self, line: str, prefix: str, timeout_s: float = 0.5) -> str:
+        self._flush_input()
+        self._write_all(f"{line.strip()}\n".encode("ascii"))
+        buf = bytearray()
+        deadline = time.monotonic() + max(0.05, float(timeout_s))
+        prefix_b = prefix.encode("ascii")
+        while True:
+            idx = buf.find(prefix_b)
+            if idx >= 0:
+                nl = buf.find(b"\n", idx)
+                if nl >= 0:
+                    return bytes(buf[idx:nl]).decode("ascii", errors="ignore").strip()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.0:
+                raise OSError(f"ASCII reply timeout for {line!r} (rx={bytes(buf).decode('ascii', errors='ignore')!r})")
+            rfds, _, _ = select.select([self._fd], [], [], remaining)
+            if not rfds:
+                raise OSError(f"ASCII reply timeout for {line!r} (rx={bytes(buf).decode('ascii', errors='ignore')!r})")
+            try:
+                chunk = os.read(self._fd, 256)
+            except BlockingIOError:
+                continue
+            if not chunk:
+                raise OSError(f"USB CDC disconnected on {self.path}")
+            buf.extend(chunk)
+
     def close(self) -> None:
         if self._fd >= 0:
             try:
@@ -797,6 +823,21 @@ class MockPicoTransport:
             body += struct.pack("<hBB", baro_mm, 0x01 if self.baro_ok else 0x00, 0)
         return body + bytes((crc8(body),))
 
+    def send_ascii_and_wait(self, line: str, prefix: str, timeout_s: float = 0.5) -> str:
+        del prefix, timeout_s
+        parts = line.strip().split()
+        if len(parts) == 2 and parts[0] == "HXZERO":
+            sid = int(parts[1])
+            if sid == 21:
+                self.tilt_l_ddeg = 0
+            elif sid == 22:
+                self.tilt_r_ddeg = 0
+            return f"[HXZERO] id={sid} present=2048 (ok=1)"
+        if len(parts) == 2 and parts[0] == "HXUNZERO":
+            sid = int(parts[1])
+            return f"[HXUNZERO] id={sid} present=2048 (ok=1)"
+        raise OSError(f"Unsupported mock ASCII command: {line}")
+
     def close(self) -> None:
         pass
 
@@ -953,6 +994,44 @@ class PicoFlightLink:
 
     def disarm(self, mode: PicoMode = PicoMode.BENCH_SAFE) -> PicoTelemetry:
         return self.send_idle(mode=mode, idle_servo_torque=False)
+
+    def calibrate_servo_midpoint(self, servo_id: int, timeout_s: float = 0.5) -> tuple[bool, int, str]:
+        """Trigger HX-08LCM hardware midpoint calibration (Reg 40 = 128 -> 2048 in NVS) via F405 HXZERO."""
+        fn = getattr(self.transport, "send_ascii_and_wait", None)
+        if fn is None:
+            return False, -1, "当前通信链路不支持 USB 硬件中位指令 (HXZERO)"
+        try:
+            reply = str(fn(f"HXZERO {int(servo_id)}", "[HXZERO]", timeout_s=timeout_s))
+        except OSError as exc:
+            return False, -1, f"飞控未响应 HXZERO（请确认已刷入支持硬件中位校准的固件）: {exc}"
+        ok = "(ok=1)" in reply
+        present = -1
+        for tok in reply.split():
+            if tok.startswith("present="):
+                try:
+                    present = int(tok.split("=", 1)[1])
+                except ValueError:
+                    pass
+        return ok, present, reply
+
+    def reset_servo_midpoint(self, servo_id: int, timeout_s: float = 0.6) -> tuple[bool, int, str]:
+        """Reset HX-08LCM hardware NVS offset (Reg 31 = 0) via F405 HXUNZERO (disarmed only)."""
+        fn = getattr(self.transport, "send_ascii_and_wait", None)
+        if fn is None:
+            return False, -1, "当前通信链路不支持 USB 硬件中位指令 (HXUNZERO)"
+        try:
+            reply = str(fn(f"HXUNZERO {int(servo_id)}", "[HXUNZERO]", timeout_s=timeout_s))
+        except OSError as exc:
+            return False, -1, f"飞控未响应 HXUNZERO（请确认已刷入支持硬件中位校准的固件）: {exc}"
+        ok = "(ok=1)" in reply
+        present = -1
+        for tok in reply.split():
+            if tok.startswith("present="):
+                try:
+                    present = int(tok.split("=", 1)[1])
+                except ValueError:
+                    pass
+        return ok, present, reply
 
     def close(self) -> None:
         # Closing an airborne host must leave the node's local descent in charge.

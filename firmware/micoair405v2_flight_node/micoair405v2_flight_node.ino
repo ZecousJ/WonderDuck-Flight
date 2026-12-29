@@ -545,7 +545,8 @@ void hxDrainRx() {
 }
 
 void hxWrite(uint8_t id, uint8_t addr, const uint8_t *data, size_t n) {
-  uint8_t buf[12];
+  if (n > 12u) return;
+  uint8_t buf[20];
   const size_t len = hx::buildWrite(buf, id, addr, data, n);
   g_hxSerial.write(buf, len);
   g_hxSerial.flush();
@@ -555,9 +556,18 @@ void hxWrite(uint8_t id, uint8_t addr, const uint8_t *data, size_t n) {
 
 void hxWriteGoalDecideg(uint8_t id, int16_t ddeg) {
   const uint16_t raw = hx::positionFromDecideg(ddeg);
-  const uint8_t bytes[2] = {static_cast<uint8_t>(raw & 0xFFu),
-                            static_cast<uint8_t>((raw >> 8) & 0xFFu)};
-  hxWrite(id, hx::kRegGoalPosL, bytes, 2);
+  // Write Accel(41)=0, GoalPos(42..43)=raw, RunningTime(44..45)=0, GoalSpeed(46..47)=0
+  // in one 7-byte burst (matches Hiwonder duck-control & wonderduck_studio move_direct).
+  const uint8_t bytes[7] = {
+      0u,
+      static_cast<uint8_t>(raw & 0xFFu),
+      static_cast<uint8_t>((raw >> 8) & 0xFFu),
+      0u,
+      0u,
+      0u,
+      0u,
+  };
+  hxWrite(id, hx::kRegAccel, bytes, sizeof(bytes));
 }
 
 bool hxReadFeedback(uint8_t id, hx::MotionFeedback &feedback) {
@@ -598,7 +608,7 @@ void servoStep(uint32_t now_ms, bool interlock_closed, int16_t cmd_l_ddeg, int16
   } else {
     const int32_t dl = abs(static_cast<int32_t>(cmd_l_ddeg) - static_cast<int32_t>(g_lastSentTiltL));
     const int32_t dr = abs(static_cast<int32_t>(cmd_r_ddeg) - static_cast<int32_t>(g_lastSentTiltR));
-    const bool changed = (g_lastSentTiltL == wd::kServoAngleUnknown) || (dl >= 2) || (dr >= 2);
+    const bool changed = (g_lastSentTiltL == wd::kServoAngleUnknown) || (dl >= 1) || (dr >= 1);
     const uint32_t since_write = now_ms - g_servoWriteMs;
     if ((changed && since_write >= 10u) || since_write >= 20u || !g_servoTorqueRequested) {
       g_servoWriteMs = now_ms;
@@ -625,7 +635,15 @@ void servoStep(uint32_t now_ms, bool interlock_closed, int16_t cmd_l_ddeg, int16
     hx::MotionFeedback feedback{};
     if (hxReadFeedback(id, feedback)) {
       angle = static_cast<int16_t>(hx::decidegFromPosition(feedback.position) * sign);
-      last_ok = feedback.torque == static_cast<uint8_t>(want_enable) ? now_ms : 0u;
+      if (feedback.torque == static_cast<uint8_t>(want_enable)) {
+        last_ok = now_ms;
+      } else {
+        last_ok = 0u;
+        if (!want_enable) {
+          const uint8_t off = 0;
+          hxWrite(id, hx::kRegTorqueEnable, &off, 1);
+        }
+      }
     }
     g_pollRightNext = !g_pollRightNext;
   }
@@ -803,6 +821,96 @@ void hxBenchCenter(int id, bool torque_on) {
   Serial.print(msg);
 }
 
+void hxBenchZero(int id) {
+  if (id < 0 || id > 253) {
+    Serial.print("[HXZERO] Invalid ID\r\n");
+    return;
+  }
+  const uint8_t uid = static_cast<uint8_t>(id);
+  const bool was_enabled = g_servoTorqueRequested;
+  // Hiwonder HX-08LCM hardware midpoint calibration (matches wonderduck_studio Reg 40 = 128):
+  // writes current 360-deg magnetic encoder position as 2048 (0.0 deg) permanently in NVS.
+  const uint8_t cal = hx::kTorqueMidpointCalib;
+  hxWrite(uid, hx::kRegTorqueEnable, &cal, 1);
+  for (int i = 0; i < 4; ++i) {
+    IWatchdog.reload();
+    delay(10);
+  }
+  hxWriteGoalDecideg(uid, 0);
+  const uint8_t torque = static_cast<uint8_t>(was_enabled ? 1 : 0);
+  hxWrite(uid, hx::kRegTorqueEnable, &torque, 1);
+  delay(5);
+  IWatchdog.reload();
+
+  hx::MotionFeedback feedback{};
+  const bool valid = hxReadFeedback(uid, feedback);
+  const bool ok = valid && abs(static_cast<int>(feedback.position) - static_cast<int>(hx::kNeutralTick)) <= 16;
+  if (ok) {
+    const uint32_t now_ms = millis();
+    if (uid == hx::kLeftId) {
+      g_ctrl.tilt_l_ddeg = 0;
+      g_actOut.tilt_l_ddeg = 0;
+      g_lastSentTiltL = 0;
+      g_snap.servo_l_ddeg = 0;
+      g_servoLOkMs = now_ms;
+      g_snap.servo_l_ok = true;
+    } else if (uid == hx::kRightId) {
+      g_ctrl.tilt_r_ddeg = 0;
+      g_actOut.tilt_r_ddeg = 0;
+      g_lastSentTiltR = 0;
+      g_snap.servo_r_ddeg = 0;
+      g_servoROkMs = now_ms;
+      g_snap.servo_r_ok = true;
+    }
+    g_ctrl.last_rx_ms = now_ms;
+    publishTelemetry();
+  }
+  char msg[96];
+  snprintf(msg, sizeof(msg), "[HXZERO] id=%d present=%d (ok=%u)\r\n",
+           id, valid ? static_cast<int>(feedback.position) : -1, ok ? 1u : 0u);
+  Serial.print(msg);
+}
+
+void hxBenchUnzero(int id) {
+  if (id < 0 || id > 253) {
+    Serial.print("[HXUNZERO] Invalid ID\r\n");
+    return;
+  }
+  const uint8_t uid = static_cast<uint8_t>(id);
+  const uint8_t zero = 0;
+  const uint8_t one = 1;
+  const uint8_t ofs_zero[2] = {0, 0};
+  hxWrite(uid, hx::kRegTorqueEnable, &zero, 1);
+  delay(5);
+  hxWrite(uid, hx::kRegLock, &zero, 1);
+  delay(10);
+  hxWrite(uid, hx::kRegOffsetL, ofs_zero, 2);
+  delay(20);
+  hxWrite(uid, hx::kRegLock, &one, 1);
+  delay(20);
+  IWatchdog.reload();
+
+  hx::MotionFeedback feedback{};
+  const bool valid = hxReadFeedback(uid, feedback);
+  if (valid) {
+    const uint32_t now_ms = millis();
+    if (uid == hx::kLeftId) {
+      g_snap.servo_l_ddeg = static_cast<int16_t>(hx::decidegFromPosition(feedback.position) * kTiltSignL);
+      g_servoLOkMs = now_ms;
+      g_snap.servo_l_ok = true;
+    } else if (uid == hx::kRightId) {
+      g_snap.servo_r_ddeg = static_cast<int16_t>(hx::decidegFromPosition(feedback.position) * kTiltSignR);
+      g_servoROkMs = now_ms;
+      g_snap.servo_r_ok = true;
+    }
+    publishTelemetry();
+  }
+  char msg[96];
+  snprintf(msg, sizeof(msg), "[HXUNZERO] id=%d present=%d (ok=%u)\r\n",
+           id, valid ? static_cast<int>(feedback.position) : -1, valid ? 1u : 0u);
+  Serial.print(msg);
+}
+
 void flowBenchDump() {
   Serial.print("[FLOWDUMP] Capturing 96 raw bytes from UART2 (115200)...\r\n");
   uint8_t buf[96];
@@ -860,6 +968,8 @@ void flowBenchPass() {
 
 void handleAsciiUsbCommand(const char *cmd_str) {
   const bool bench_safe = (g_ctrl.phase == wd::Idle || g_ctrl.phase == wd::Locked);
+  const bool bench_zero_allowed =
+      bench_safe || (g_ctrl.mode == wd::BenchSafe && g_ctrl.thr_l_pm == 0 && g_ctrl.thr_r_pm == 0);
   if (strcmp(cmd_str, "KILL") == 0) {
     // Independent USB-C emergency kill (works in ANY phase!)
     g_ctrl.lock(wd::Physical);
@@ -913,6 +1023,20 @@ void handleAsciiUsbCommand(const char *cmd_str) {
       Serial.print("[HXRELAX] rejected while armed/active!\r\n");
     } else if (sscanf(cmd_str + 8, "%d", &id) == 1) {
       hxBenchCenter(id, false);
+    }
+  } else if (strncmp(cmd_str, "HXZERO ", 7) == 0) {
+    int id = -1;
+    if (!bench_zero_allowed) {
+      Serial.print("[HXZERO] rejected outside IDLE/BENCH_SAFE!\r\n");
+    } else if (sscanf(cmd_str + 7, "%d", &id) == 1) {
+      hxBenchZero(id);
+    }
+  } else if (strncmp(cmd_str, "HXUNZERO ", 9) == 0) {
+    int id = -1;
+    if (!bench_safe) {
+      Serial.print("[HXUNZERO] rejected while armed/active!\r\n");
+    } else if (sscanf(cmd_str + 9, "%d", &id) == 1) {
+      hxBenchUnzero(id);
     }
   }
 }
@@ -1025,6 +1149,11 @@ void setup() {
 
   // 4. UART4 (1 Mbps) -> BusLinker V3.0 (TTL) -> HX-08LCM (ID 21 / 22)
   g_hxSerial.begin(1000000);
+  {
+    const uint8_t off = 0;
+    hxWrite(hx::kLeftId, hx::kRegTorqueEnable, &off, 1);
+    hxWrite(hx::kRightId, hx::kRegTorqueEnable, &off, 1);
+  }
 
   // 5. USART2 (115200) -> MicoAir MTF-02P
   g_flowSerial.begin(115200);

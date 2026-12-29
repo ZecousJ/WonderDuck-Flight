@@ -14,7 +14,10 @@ constexpr uint8_t kInstRead = 0x02;
 constexpr uint8_t kInstWrite = 0x03;
 
 constexpr uint8_t kRegId = 5;
-constexpr uint8_t kRegTorqueEnable = 40;
+constexpr uint8_t kRegOffsetL = 31;          // 2-byte NVS position calibration offset (sign bit 11)
+constexpr uint8_t kRegTorqueEnable = 40;     // 0=off, 1=on, 128=midpoint calibration (current pos -> 2048 in NVS)
+constexpr uint8_t kTorqueMidpointCalib = 128;
+constexpr uint8_t kRegAccel = 41;            // 0 = max acceleration (disable internal trapezoidal ramp)
 constexpr uint8_t kRegGoalPosL = 42;
 constexpr uint8_t kRegLock = 55;
 constexpr uint8_t kRegPresentPosL = 56;

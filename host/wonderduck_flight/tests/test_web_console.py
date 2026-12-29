@@ -988,36 +988,37 @@ def test_bench_servo_neutral_calibration_and_reset(console, tmp_path):
     neutral_path = tmp_path / "servo_neutral.json"
     rt.cfg.servo_neutral_file = str(neutral_path)
 
-    # Refused while disarmed
-    assert rt.servo_neutral_action({"client_id": "pilot", "action": "set"})[0] == 409
-
-    # Arm BENCH_SAFE and drag servos to asymmetric vertical positions
+    # Arm BENCH_SAFE and drag servos to asymmetric vertical positions (-14.9, +14.4)
     assert rt.arm_request("pilot")[0] == 200
     ticks(115)
-    assert rt.set_bench_control({"client_id": "pilot", "tilt_l_deg": 4.2, "tilt_r_deg": -2.7})[0] == 200
+    assert rt.set_bench_control({"client_id": "pilot", "tilt_l_deg": -14.9, "tilt_r_deg": 14.4})[0] == 200
     ticks(25)
-    assert mock.tilt_l_ddeg == 42 and mock.tilt_r_ddeg == -27
+    assert mock.tilt_l_ddeg == -149 and mock.tilt_r_ddeg == 144
 
-    # Save current position as neutral -> zero physical jump, logical readings become 0.0
+    # Hardware midpoint calibration (HXZERO -> Reg40=128 -> 2048): encoders zeroed, full +/-15 deg range restored!
     code, res = rt.servo_neutral_action({"client_id": "pilot", "action": "set", "side": "both"})
-    assert code == 200 and res["tilt_l_offset_deg"] == 4.2 and res["tilt_r_offset_deg"] == -2.7
-    assert neutral_path.is_file()
+    assert code == 200 and res["mode"] == "hardware" and res["present_l"] == 2048 and res["present_r"] == 2048
+    assert not neutral_path.exists()
     ticks(2)
-    assert mock.tilt_l_ddeg == 42 and mock.tilt_r_ddeg == -27
+    assert mock.tilt_l_ddeg == 0 and mock.tilt_r_ddeg == 0
     snap = rt.get_snapshot()
     assert snap["bench"]["tilt_l_deg"] == 0.0 and snap["bench"]["tilt_r_deg"] == 0.0
-    assert snap["bench"]["neutral_l_deg"] == 4.2 and snap["bench"]["neutral_r_deg"] == -2.7
     assert abs(snap["fc"]["tilt_l_deg"]) <= 0.1 and abs(snap["fc"]["tilt_r_deg"]) <= 0.1
 
-    # Sweep still passes with calibrated neutral
+    # Can now move full -15 deg on left and +15 deg on right freely!
+    assert rt.set_bench_control({"client_id": "pilot", "tilt_l_deg": -15.0, "tilt_r_deg": 15.0})[0] == 200
+    ticks(25)
+    assert mock.tilt_l_ddeg == -150 and mock.tilt_r_ddeg == 150
+
+    # Sweep passes cleanly
     assert rt.set_bench_control({"client_id": "pilot", "start_sweep": True})[0] == 200
     ticks(160)
     assert not rt.get_snapshot()["bench"]["sweep_active"]
-    assert mock.phase == PicoPhase.ACTIVE and mock.tilt_l_ddeg == 42 and mock.tilt_r_ddeg == -27
+    assert mock.phase == PicoPhase.ACTIVE and mock.tilt_l_ddeg == 0 and mock.tilt_r_ddeg == 0
 
-    # Reset neutral clears offsets & removes persisted file
+    # Hardware reset (HXUNZERO -> Reg31=0) requires disarmed IDLE state
+    assert rt.servo_neutral_action({"client_id": "pilot", "action": "reset", "side": "both"})[0] == 409
+    assert rt.disarm_request("pilot")[0] == 200
+    ticks(2)
     code, res = rt.servo_neutral_action({"client_id": "pilot", "action": "reset", "side": "both"})
-    assert code == 200 and res["tilt_l_offset_deg"] == 0.0 and res["tilt_r_offset_deg"] == 0.0
-    assert not neutral_path.exists()
-    ticks(20)
-    assert mock.tilt_l_ddeg == 0 and mock.tilt_r_ddeg == 0
+    assert code == 200 and res["mode"] == "hardware"

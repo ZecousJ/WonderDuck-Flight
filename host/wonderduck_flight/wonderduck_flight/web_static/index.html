@@ -227,15 +227,15 @@
           <div class="safety-divider"></div>
           <div class="neutral-bar">
             <div class="neutral-info">
-              <span class="neutral-label">中位偏置</span>
-              <span class="badge hw-tabular-nums" id="badgeNeutral">L +0.0° / R +0.0°</span>
+              <span class="neutral-label">舵机硬件中位</span>
+              <span class="badge ok hw-tabular-nums" id="badgeNeutral">Reg40=128 → 2048 · ±15°</span>
             </div>
             <div class="neutral-actions">
-              <button class="btn btn-primary btn-sm" id="btnSetNeutral" title="将当前左右舵机位置保存为 0° 竖直中位">设为当前中位</button>
-              <button class="btn btn-ghost btn-sm" id="btnResetNeutral" title="清除已保存的中位偏置，恢复原始 0°">清除中位</button>
+              <button class="btn btn-primary btn-sm" id="btnSetNeutral" title="写入舵机 NVS 硬件中位校准 (Reg 40=128)，当前位置永久变为 2048 (0.0°) 并保持完整 ±15° 行程">设为当前中位</button>
+              <button class="btn btn-ghost btn-sm" id="btnResetNeutral" title="上锁态将舵机 NVS 位置校正寄存器 (Reg 31) 清零">清除硬件中位</button>
             </div>
           </div>
-          <div class="neutral-hint">取消勾选「左右联动」→ 分别拖左/右舵机使电机架竖直向上 → 点「设为当前中位」。</div>
+          <div class="neutral-hint">360° 磁编码硬件校准：解锁后取消「左右联动」分别拖到竖直向上（或上锁手扶竖直），点「设为当前中位」写入舵机 NVS，校准后两侧均保持完整 ±15° 行程。</div>
         </div>
 
       </div>

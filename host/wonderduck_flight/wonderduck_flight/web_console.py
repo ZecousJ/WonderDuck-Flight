@@ -1514,14 +1514,23 @@ class FlightWebRuntime:
         side = str(payload.get("side", "both")).upper()
         if side not in ("BOTH", "L", "R"):
             return 400, {"ok": False, "error": f"不支持的舵机选择: {side}"}
-        with self._lock:
+        ids = (21, 22) if side == "BOTH" else ((21,) if side == "L" else (22,))
+        with self._pico_lock, self._lock:
             cid = payload.get("client_id")
             if not self._is_control_owner_locked(cid):
                 return 409, {"ok": False, "error": f"当前控制权由主控端 ({self.active_client_id}) 持有"}
 
             if action == "reset":
-                if self.arm.requested and self.pico_mode == PicoMode.FLIGHT:
-                    return 409, {"ok": False, "error": "FLIGHT 解锁状态下禁止清除舵机中位，请先上锁"}
+                tlm = self.pico.last_telemetry
+                if self.arm.requested or (tlm is not None and tlm.phase not in (PicoPhase.IDLE, PicoPhase.LOCKED)):
+                    return 409, {"ok": False, "error": "清除舵机硬件中位偏置 (Reg 31=0) 请先上锁卸力 (IDLE)"}
+                presents: dict[int, int] = {}
+                for sid in ids:
+                    ok, present, detail = self.pico.reset_servo_midpoint(sid)
+                    if not ok:
+                        return 503, {"ok": False, "error": f"舵机 ID {sid} 清除硬件中位失败: {detail}"}
+                    presents[sid] = present
+                # Also clear any legacy host-side software offset
                 cur_l, cur_r = self.pico.tilt_neutral_offset_deg
                 new_l = 0.0 if side in ("BOTH", "L") else cur_l
                 new_r = 0.0 if side in ("BOTH", "R") else cur_r
@@ -1535,19 +1544,23 @@ class FlightWebRuntime:
                 self._bench_sweep_start_s = None
                 if self.cfg.servo_neutral_file:
                     p = Path(self.cfg.servo_neutral_file)
-                    if new_l == 0.0 and new_r == 0.0:
-                        try:
-                            if p.exists():
-                                p.unlink()
-                        except OSError:
-                            pass
-                    else:
-                        save_servo_neutral_deg(p, new_l, new_r)
-                self._log("info", f"已重置舵机中位偏置: L={new_l:+.1f}°, R={new_r:+.1f}°")
+                    try:
+                        if p.exists():
+                            p.unlink()
+                    except OSError:
+                        pass
+                try:
+                    self.pico.read_telemetry()
+                except (OSError, ValueError):
+                    pass
+                self._log("info", f"已清除舵机硬件中位偏置 (Reg 31=0): {presents}")
                 return 200, {
                     "ok": True,
-                    "tilt_l_offset_deg": round(new_l, 1),
-                    "tilt_r_offset_deg": round(new_r, 1),
+                    "mode": "hardware",
+                    "tilt_l_offset_deg": 0.0,
+                    "tilt_r_offset_deg": 0.0,
+                    "present_l": presents.get(21),
+                    "present_r": presents.get(22),
                 }
 
             if action != "set":
@@ -1556,30 +1569,24 @@ class FlightWebRuntime:
             if self.pico_mode != PicoMode.BENCH_SAFE:
                 return 409, {"ok": False, "error": "仅在 BENCH_SAFE 模式下可设置舵机中位"}
             tlm = self.pico.last_telemetry
-            if not self.arm.requested or tlm is None or tlm.phase != PicoPhase.ACTIVE:
-                return 409, {"ok": False, "error": "请先解锁台架并拖动舵机到竖直居中位置后再设置中位"}
-            if not self._read_ok:
-                return 503, {"ok": False, "error": "飞控遥测无效，无法读取当前舵机位置"}
-
-            raw_l, raw_r = self.pico.last_raw_tilt_deg
-            cur_l, cur_r = self.pico.tilt_neutral_offset_deg
-            if side in ("BOTH", "L") and (not tlm.servo_l_ok or raw_l is None):
+            if tlm is None or not self._read_ok:
+                return 503, {"ok": False, "error": "飞控遥测无效，无法执行舵机中位校准"}
+            if self.arm.requested and tlm.phase != PicoPhase.ACTIVE:
+                return 409, {"ok": False, "error": "请等待台架进入 ACTIVE（或上锁后手动扶正）再设置中位"}
+            if side in ("BOTH", "L") and not tlm.servo_l_ok:
                 return 409, {"ok": False, "error": "左舵机 (ID 21) 未在线，无法设置中位"}
-            if side in ("BOTH", "R") and (not tlm.servo_r_ok or raw_r is None):
+            if side in ("BOTH", "R") and not tlm.servo_r_ok:
                 return 409, {"ok": False, "error": "右舵机 (ID 22) 未在线，无法设置中位"}
 
-            new_l = round(float(raw_l), 1) if side in ("BOTH", "L") else round(cur_l, 1)
-            new_r = round(float(raw_r), 1) if side in ("BOTH", "R") else round(cur_r, 1)
-            if abs(new_l) > MAX_TILT_NEUTRAL_OFFSET_DEG or abs(new_r) > MAX_TILT_NEUTRAL_OFFSET_DEG:
-                return 409, {
-                    "ok": False,
-                    "error": (
-                        f"当前物理偏置 (L={new_l:+.1f}°, R={new_r:+.1f}°) 超出 ±{MAX_TILT_NEUTRAL_OFFSET_DEG:.0f}° 范围，"
-                        "请先重装舵盘机械对正"
-                    ),
-                }
+            presents = {}
+            for sid in ids:
+                ok, present, detail = self.pico.calibrate_servo_midpoint(sid)
+                if not ok:
+                    return 503, {"ok": False, "error": f"舵机 ID {sid} 硬件中位校准失败: {detail}"}
+                presents[sid] = present
 
-            self.pico.set_tilt_neutral_offset_deg(new_l, new_r)
+            # Hardware encoder is now calibrated to 2048 (0.0 deg) in NVS: clear any legacy software offset!
+            self.pico.set_tilt_neutral_offset_deg(0.0, 0.0)
             if side in ("BOTH", "L"):
                 self._bench_tilt_l_deg = 0.0
                 self._bench_out_l_deg = 0.0
@@ -1588,21 +1595,34 @@ class FlightWebRuntime:
                 self._bench_out_r_deg = 0.0
             self._bench_sweep_start_s = None
             if self.cfg.servo_neutral_file:
-                save_servo_neutral_deg(self.cfg.servo_neutral_file, new_l, new_r)
-
-            warn = ""
-            if max(abs(new_l), abs(new_r)) > 8.0:
-                warn = "偏置大于 ±8°，建议后续拆装舵盘机械对正一齿以保留更大台架行程"
+                p = Path(self.cfg.servo_neutral_file)
+                try:
+                    if p.exists():
+                        p.unlink()
+                except OSError:
+                    pass
+            if self.arm.requested and tlm.phase == PicoPhase.ACTIVE:
+                try:
+                    self.pico.send_command(PicoMode.BENCH_SAFE, 0.0, 0.0, 0.0, 0.0, enable=True, read_back=False)
+                except (OSError, ValueError):
+                    pass
+            try:
+                self.pico.read_telemetry()
+            except (OSError, ValueError):
+                pass
             self._log(
                 "ok",
-                f"已将当前位置设为舵机中位: L={new_l:+.1f}°, R={new_r:+.1f}°"
-                + (f"（{warn}）" if warn else ""),
+                f"舵机硬件中位校准成功 (Reg40=128 → 2048): "
+                + ", ".join(f"ID{k}={v}" for k, v in presents.items())
+                + "，两侧保持完整 ±15° 行程",
             )
             return 200, {
                 "ok": True,
-                "tilt_l_offset_deg": new_l,
-                "tilt_r_offset_deg": new_r,
-                "warning": warn,
+                "mode": "hardware",
+                "tilt_l_offset_deg": 0.0,
+                "tilt_r_offset_deg": 0.0,
+                "present_l": presents.get(21),
+                "present_r": presents.get(22),
             }
 
     def run_imu_check(self, step: str) -> tuple[int, dict[str, Any]]:

@@ -19,12 +19,9 @@
   let flightHoldInFlight = false;
   let heartbeatInFlight = false;
 
-  // Coalesced single-in-flight bench tilt sender (prevents HTTP connection starvation & heartbeat timeout)
-  const BENCH_TILT_MIN_INTERVAL_MS = 25;
+  // Coalesced single-in-flight bench tilt pump (matches wonderduck_studio live-target.js: zero artificial timer lag)
   let benchTiltInFlight = false;
   let benchTiltPending = null;
-  let benchTiltLastSentMs = 0;
-  let benchTiltTimer = null;
   let draggingTilt = false;
   let lastPrearmHtml = '';
   let lastLogHtml = '';
@@ -111,10 +108,6 @@
   // ---------- Deadman release on blur / hide ----------
   function clearBenchTiltQueue() {
     benchTiltPending = null;
-    if (benchTiltTimer) {
-      clearTimeout(benchTiltTimer);
-      benchTiltTimer = null;
-    }
   }
   function releaseAllHolds() {
     clearBenchTiltQueue();
@@ -309,34 +302,29 @@
     }
     document.querySelectorAll('[data-tilt]').forEach((btn) => { btn.disabled = !isBenchPilot; });
 
-    // Bench tilt sliders & neutral offset sync
+    // Bench tilt sliders & hardware neutral calibration status
     const b = s.bench || {};
     const neuL = Number(b.neutral_l_deg || 0);
     const neuR = Number(b.neutral_r_deg || 0);
+    const hasLegacySw = Math.abs(neuL) > 1e-6 || Math.abs(neuR) > 1e-6;
     if ($('badgeNeutral')) {
-      $('badgeNeutral').textContent = `L ${neuL >= 0 ? '+' : ''}${neuL.toFixed(1)}° / R ${neuR >= 0 ? '+' : ''}${neuR.toFixed(1)}°`;
-      $('badgeNeutral').className = (neuL !== 0 || neuR !== 0) ? 'badge ok hw-tabular-nums' : 'badge hw-tabular-nums';
+      $('badgeNeutral').textContent = hasLegacySw
+        ? `旧软件偏置 L ${neuL >= 0 ? '+' : ''}${neuL.toFixed(1)}° / R ${neuR >= 0 ? '+' : ''}${neuR.toFixed(1)}°`
+        : '硬件中位 (2048) · 双向 ±15°';
+      $('badgeNeutral').className = hasLegacySw ? 'badge warn hw-tabular-nums' : 'badge ok hw-tabular-nums';
     }
     const hintEl = document.querySelector('.neutral-hint');
     if (hintEl) {
-      if (Math.abs(neuL) > 8 || Math.abs(neuR) > 8) {
-        const lMin = Math.max(-15, -15 - neuL).toFixed(1);
-        const lMax = Math.min(15, 15 - neuL).toFixed(1);
-        const rMin = Math.max(-15, -15 - neuR).toFixed(1);
-        const rMax = Math.min(15, 15 - neuR).toFixed(1);
-        hintEl.textContent = `⚠ 偏置较大，受飞控台架 ±15° 原始硬限位约束，当前台架可用范围：左 [${lMin}°..+${lMax}°] / 右 [${rMin}°..+${rMax}°]。建议把舵盘花键重套调正 1 齿 (15°)。`;
-      } else {
-        hintEl.textContent = '取消勾选「左右联动」→ 分别拖左/右舵机使电机架竖直向上 → 点「设为当前中位」。';
-      }
+      hintEl.textContent = hasLegacySw
+        ? '检测到旧版软件偏置，请点「设为当前中位」改写舵机硬件中位（Reg40=128），即可恢复完整 ±15° 双向行程。'
+        : '360° 磁编码硬件校准：解锁后取消「左右联动」分别拖到竖直向上（或上锁手扶竖直），点「设为当前中位」写入舵机 NVS，校准后两侧均保持完整 ±15° 行程。';
     }
+    const benchIdle = isBench && streamLive() && !s.arm_requested && fc && (fc.phase === 'IDLE' || fc.phase === 'LOCKED');
     if ($('btnSetNeutral')) {
-      $('btnSetNeutral').disabled = !(isBenchPilot && fc && fc.servo_l_ok && fc.servo_r_ok);
+      $('btnSetNeutral').disabled = !((isBenchPilot || benchIdle) && fc && fc.servo_l_ok && fc.servo_r_ok);
     }
     if ($('btnResetNeutral')) {
-      const hasNeutral = Math.abs(neuL) > 1e-6 || Math.abs(neuR) > 1e-6;
-      const inFlightArmed = s.mode === 'FLIGHT' && Boolean(s.arm_requested);
-      const nonOwnerArmed = Boolean(s.arm_requested) && !isPilot();
-      $('btnResetNeutral').disabled = !streamLive() || !hasNeutral || inFlightArmed || nonOwnerArmed;
+      $('btnResetNeutral').disabled = !(benchIdle && fc && fc.servo_l_ok && fc.servo_r_ok);
     }
     if (!draggingTilt && !benchTiltInFlight && !benchTiltPending && b.tilt_l_deg !== undefined && b.tilt_r_deg !== undefined) {
       const bl = Number(b.tilt_l_deg);
@@ -531,20 +519,9 @@
       clearBenchTiltQueue();
       return;
     }
-    const waitMs = BENCH_TILT_MIN_INTERVAL_MS - (performance.now() - benchTiltLastSentMs);
-    if (waitMs > 0) {
-      if (!benchTiltTimer) {
-        benchTiltTimer = setTimeout(() => {
-          benchTiltTimer = null;
-          flushBenchTilt();
-        }, waitMs);
-      }
-      return;
-    }
     const payload = benchTiltPending;
     benchTiltPending = null;
     benchTiltInFlight = true;
-    benchTiltLastSentMs = performance.now();
     try {
       const resp = await fetch('/api/bench', {
         method: 'POST',
@@ -564,7 +541,7 @@
     }
   }
 
-  function sendBenchTilt(lDeg, rDeg, immediate = false) {
+  function sendBenchTilt(lDeg, rDeg) {
     const l = Number(lDeg);
     const r = Number(rDeg);
     $('sldTiltL').value = l;
@@ -572,13 +549,6 @@
     $('lblTiltL').textContent = `${l >= 0 ? '+' : ''}${l.toFixed(1)}°`;
     $('lblTiltR').textContent = `${r >= 0 ? '+' : ''}${r.toFixed(1)}°`;
     benchTiltPending = { tilt_l_deg: l, tilt_r_deg: r };
-    if (immediate) {
-      if (benchTiltTimer) {
-        clearTimeout(benchTiltTimer);
-        benchTiltTimer = null;
-      }
-      benchTiltLastSentMs = 0;
-    }
     flushBenchTilt();
   }
 
@@ -592,18 +562,18 @@
   $('sldTiltL').addEventListener('input', (e) => {
     const v = Number(e.target.value);
     const r = $('chkSyncTilt').checked ? v : Number($('sldTiltR').value);
-    sendBenchTilt(v, r, false);
+    sendBenchTilt(v, r);
   });
   $('sldTiltR').addEventListener('input', (e) => {
     const v = Number(e.target.value);
     const l = $('chkSyncTilt').checked ? v : Number($('sldTiltL').value);
-    sendBenchTilt(l, v, false);
+    sendBenchTilt(l, v);
   });
 
   document.querySelectorAll('[data-tilt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const [l, r] = btn.dataset.tilt.split(',').map(Number);
-      sendBenchTilt(l, r, true);
+      sendBenchTilt(l, r);
     });
   });
 
@@ -615,8 +585,6 @@
   if ($('btnSetNeutral')) {
     $('btnSetNeutral').addEventListener('click', async () => {
       if (benchTiltPending) {
-        if (benchTiltTimer) { clearTimeout(benchTiltTimer); benchTiltTimer = null; }
-        benchTiltLastSentMs = 0;
         await flushBenchTilt();
       }
       const r = await apiPost('/api/bench/neutral', { action: 'set', side: 'both' });
@@ -627,17 +595,14 @@
         $('sldTiltR').value = 0;
         $('lblTiltL').textContent = '+0.0°';
         $('lblTiltR').textContent = '+0.0°';
-        const ol = Number(r.data.tilt_l_offset_deg || 0);
-        const or_ = Number(r.data.tilt_r_offset_deg || 0);
-        const baseMsg = `已设为中位 (L ${ol >= 0 ? '+' : ''}${ol.toFixed(1)}° / R ${or_ >= 0 ? '+' : ''}${or_.toFixed(1)}°)`;
-        showToast(r.data.warning ? `${baseMsg} · ${r.data.warning}` : baseMsg, r.data.warning ? 'warn' : 'ok');
+        showToast(`硬件中位校准完成 (ID21=${r.data.present_l}, ID22=${r.data.present_r})，两侧已恢复完整 ±15° 行程`, 'ok');
       }
     });
   }
 
   if ($('btnResetNeutral')) {
     $('btnResetNeutral').addEventListener('click', async () => {
-      if (!window.confirm('确认清除已保存的舵机中位偏置，恢复原始 0°？')) return;
+      if (!window.confirm('确认清除左右舵机的 NVS 硬件中位偏置 (Reg 31 = 0)？')) return;
       clearBenchTiltQueue();
       const r = await apiPost('/api/bench/neutral', { action: 'reset', side: 'both' });
       if (r.ok) {
@@ -645,7 +610,7 @@
         $('sldTiltR').value = 0;
         $('lblTiltL').textContent = '+0.0°';
         $('lblTiltR').textContent = '+0.0°';
-        showToast('已清除舵机中位偏置', 'ok');
+        showToast('已清除舵机 NVS 硬件中位偏置', 'ok');
       }
     });
   }
