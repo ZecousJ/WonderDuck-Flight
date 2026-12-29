@@ -192,7 +192,7 @@
       <!-- ===== BENCH_SAFE PANEL ===== -->
       <div id="panelBench" class="mode-panel">
         <div class="info-strip">
-          零推进台架 · 两路电调动力输入必须断开并绝缘。仅检查遥测和 ±15° 内倾转。
+          零推进台架 · 两路电调动力输入必须断开并绝缘。已解锁与飞行一致的 ±90° 全行程倾转（正常飞行 ±70°，救机 ±85°）。
         </div>
 
         <div class="action-row">
@@ -202,40 +202,42 @@
 
         <div class="subcard">
           <div class="subcard-head">
-            <h3>倾转舵机测试 (±15°)</h3>
+            <h3>倾转舵机测试 (±90° 全行程)</h3>
             <label class="checkbox-label">
               <input type="checkbox" id="chkSyncTilt" checked /> 左右联动
             </label>
           </div>
           <div class="slider-row">
             <label for="sldTiltL">左舵机 L (ID 21)</label>
-            <input type="range" id="sldTiltL" min="-15" max="15" step="0.1" value="0" />
+            <input type="range" id="sldTiltL" min="-90" max="90" step="0.1" value="0" />
             <span class="hw-tabular-nums slider-val" id="lblTiltL">+0.0°</span>
           </div>
           <div class="slider-row">
             <label for="sldTiltR">右舵机 R (ID 22)</label>
-            <input type="range" id="sldTiltR" min="-15" max="15" step="0.1" value="0" />
+            <input type="range" id="sldTiltR" min="-90" max="90" step="0.1" value="0" />
             <span class="hw-tabular-nums slider-val" id="lblTiltR">+0.0°</span>
           </div>
           <div class="preset-row">
             <button class="btn btn-ghost btn-sm" data-tilt="0,0">回中 0°</button>
-            <button class="btn btn-ghost btn-sm" data-tilt="10,10">同向 +10°</button>
-            <button class="btn btn-ghost btn-sm" data-tilt="-10,-10">同向 -10°</button>
-            <button class="btn btn-ghost btn-sm" data-tilt="10,-10">差动 ±10°</button>
+            <button class="btn btn-ghost btn-sm" data-tilt="30,30">同向 +30°</button>
+            <button class="btn btn-ghost btn-sm" data-tilt="-30,-30">同向 -30°</button>
+            <button class="btn btn-ghost btn-sm" data-tilt="70,70">飞行 +70°</button>
+            <button class="btn btn-ghost btn-sm" data-tilt="-70,-70">飞行 -70°</button>
+            <button class="btn btn-ghost btn-sm" data-tilt="30,-30">差动 ±30°</button>
             <button class="btn btn-outline-accent btn-sm" id="btnBenchSweep">自动摆动自检</button>
           </div>
           <div class="safety-divider"></div>
           <div class="neutral-bar">
             <div class="neutral-info">
               <span class="neutral-label">舵机硬件中位</span>
-              <span class="badge ok hw-tabular-nums" id="badgeNeutral">Reg40=128 → 2048 · ±15°</span>
+              <span class="badge ok hw-tabular-nums" id="badgeNeutral">Reg40=128 → 2048 · ±90°</span>
             </div>
             <div class="neutral-actions">
-              <button class="btn btn-primary btn-sm" id="btnSetNeutral" title="写入舵机 NVS 硬件中位校准 (Reg 40=128)，当前位置永久变为 2048 (0.0°) 并保持完整 ±15° 行程">设为当前中位</button>
+              <button class="btn btn-primary btn-sm" id="btnSetNeutral" title="写入舵机 NVS 硬件中位校准 (Reg 40=128)，当前位置永久变为 2048 (0.0°) 并保持完整 ±90° 行程">设为当前中位</button>
               <button class="btn btn-ghost btn-sm" id="btnResetNeutral" title="上锁态将舵机 NVS 位置校正寄存器 (Reg 31) 清零">清除硬件中位</button>
             </div>
           </div>
-          <div class="neutral-hint">360° 磁编码硬件校准：解锁后取消「左右联动」分别拖到竖直向上（或上锁手扶竖直），点「设为当前中位」写入舵机 NVS，校准后两侧均保持完整 ±15° 行程。</div>
+          <div class="neutral-hint">360° 磁编码硬件校准：解锁后取消「左右联动」分别拖到竖直向上（或上锁手扶竖直），点「设为当前中位」写入舵机 NVS，校准后两侧均保持完整 ±90° 行程。</div>
         </div>
 
       </div>

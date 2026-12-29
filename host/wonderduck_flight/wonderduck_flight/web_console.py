@@ -74,8 +74,8 @@ STATIC_DIR = Path(__file__).resolve().parent / "web_static"
 
 # Hard backend safety ceilings
 BENCH_MAX_THR_WEB = 0.0
-BENCH_MAX_TILT_DEG = 15.0      # +/-15 deg in BenchSafe
-BENCH_SWEEP = ((10.0, 10.0, 0.7), (-10.0, -10.0, 0.8), (10.0, -10.0, 0.7), (0.0, 0.0, 0.6))
+BENCH_MAX_TILT_DEG = 90.0      # +/-90 deg in BenchSafe (matches F405 FLIGHT hard limit)
+BENCH_SWEEP = ((45.0, 45.0, 0.7), (-45.0, -45.0, 0.8), (45.0, -45.0, 0.7), (0.0, 0.0, 0.6))
 CONTROL_LEASE_S = 0.35         # deadman release timeout for hold-to-climb/move buttons
 HEARTBEAT_TIMEOUT_S = 0.70     # browser disconnect watchdog while armed/airborne
 MAX_ARM_TILT_DEG = 20.0        # refuse FLIGHT arming if tilted > 20 deg
@@ -1506,7 +1506,7 @@ class FlightWebRuntime:
             if payload.get("start_sweep"):
                 self._bench_sweep_stage = 0
                 self._bench_sweep_start_s = now
-                self._log("info", "开始台架舵机自动摆动自检（0% 油门，+10°/-10°/差动/回中）")
+                self._log("info", "开始台架舵机自动摆动自检（0% 油门，+45°/-45°/差动/回中）")
             return 200, {"ok": True}
 
     def servo_neutral_action(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -1614,7 +1614,7 @@ class FlightWebRuntime:
                 "ok",
                 f"舵机硬件中位校准成功 (Reg40=128 → 2048): "
                 + ", ".join(f"ID{k}={v}" for k, v in presents.items())
-                + "，两侧保持完整 ±15° 行程",
+                + "，两侧保持完整 ±90° 行程",
             )
             return 200, {
                 "ok": True,

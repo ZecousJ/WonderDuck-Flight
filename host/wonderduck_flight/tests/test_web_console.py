@@ -135,10 +135,12 @@ def test_bench_safe_caps_deadman_and_estop(tmp_path: Path, monkeypatch) -> None:
 
         code, _ = rt.set_bench_control({"client_id":"c1","thr_l_pct":8.0})
         assert code == 409
-        code, _ = rt.set_bench_control({"client_id":"c1","tilt_l_deg":45.0,"tilt_r_deg":-35.0})
+        code, _ = rt.set_bench_control({"client_id":"c1","tilt_l_deg":120.0,"tilt_r_deg":-115.0})
         assert code == 200
-        t_sim[0] += 0.02
-        rt.step_once()
+        for _ in range(25):
+            t_sim[0] += 0.02
+            rt.heartbeat("c1", rt.get_snapshot()["fc"]["rx_time_s"])
+            rt.step_once()
         assert mock.thr_l_pm == mock.thr_r_pm == 0
         assert mock.tilt_l_ddeg == int(BENCH_MAX_TILT_DEG * 10)
         assert mock.tilt_r_ddeg == -int(BENCH_MAX_TILT_DEG * 10)
@@ -1005,10 +1007,10 @@ def test_bench_servo_neutral_calibration_and_reset(console, tmp_path):
     assert snap["bench"]["tilt_l_deg"] == 0.0 and snap["bench"]["tilt_r_deg"] == 0.0
     assert abs(snap["fc"]["tilt_l_deg"]) <= 0.1 and abs(snap["fc"]["tilt_r_deg"]) <= 0.1
 
-    # Can now move full -15 deg on left and +15 deg on right freely!
-    assert rt.set_bench_control({"client_id": "pilot", "tilt_l_deg": -15.0, "tilt_r_deg": 15.0})[0] == 200
-    ticks(25)
-    assert mock.tilt_l_ddeg == -150 and mock.tilt_r_ddeg == 150
+    # Can now move full -90 deg on left and +90 deg on right freely (matches F405 FLIGHT limit)!
+    assert rt.set_bench_control({"client_id": "pilot", "tilt_l_deg": -90.0, "tilt_r_deg": 90.0})[0] == 200
+    ticks(30)
+    assert mock.tilt_l_ddeg == -900 and mock.tilt_r_ddeg == 900
 
     # Sweep passes cleanly
     assert rt.set_bench_control({"client_id": "pilot", "start_sweep": True})[0] == 200

@@ -104,7 +104,7 @@ struct Limits {
   int16_t max_tilt_ddeg;     // 0.1 deg units, e.g. 900 = 90.0 deg
 };
 
-constexpr Limits kSafeLimits{0, 150};      // Tilt checks only
+constexpr Limits kSafeLimits{0, 900};      // Zero throttle, full +/-90.0 deg flight-equivalent tilt checks
 constexpr Limits kCalibLimits{1000, 900};  // 100.0% throttle, +/-90.0 deg
 constexpr Limits kFlightLimits{950, 900};  // 95.0% hard flight throttle ceiling, +/-90.0 deg
 constexpr Limits kBenchOnlyBlocked{0, 0};  // Used by bench-only firmware build to forbid Flight mode

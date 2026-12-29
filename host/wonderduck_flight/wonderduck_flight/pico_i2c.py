@@ -751,7 +751,7 @@ class MockPicoTransport:
         if not enable or req_mode != self.mode:
             return
         max_thr = cap_pm
-        max_tilt = 150 if self.mode == PicoMode.BENCH_SAFE else 900
+        max_tilt = 900
         if tl > max_thr or tr > max_thr or abs(al) > max_tilt or abs(ar) > max_tilt:
             if self.phase in (PicoPhase.ACTIVE, PicoPhase.FAILSAFE):
                 tl = min(tl, max_thr)
@@ -977,7 +977,7 @@ class PicoFlightLink:
             )
         )
         if enable and not is_neutral_arm_cmd:
-            raw_lim = 15.0 if mode == PicoMode.BENCH_SAFE else 90.0
+            raw_lim = 90.0
             al_deg = max(-raw_lim, min(raw_lim, al_deg + math.degrees(self.tilt_offset_l_rad)))
             ar_deg = max(-raw_lim, min(raw_lim, ar_deg + math.degrees(self.tilt_offset_r_rad)))
         al_dd = int(round(al_deg * 10.0))

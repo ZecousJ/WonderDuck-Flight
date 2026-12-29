@@ -9,7 +9,7 @@ STM32F405 与 [RK3566 上位机](../../host/wonderduck_flight/README.md)默认�
 | 产物 | 允许运行的模式 | 联锁 |
 |---|---|---|
 | [飞行 BIN](../micoair405v2_flight_node.bin) · [HEX](../micoair405v2_flight_node.hex) | BenchSafe、BenchCalib、Flight | 须有 UART1 CRSF 授权 |
-| [无遥控台架 BIN](../micoair405v2_bench_only_no_rc.bin) | 仅 BenchSafe，油门固定为零、±15° 倾转 | 不接收 CRSF，拒绝 Flight 和 BenchCalib |
+| [无遥控台架 BIN](../micoair405v2_bench_only_no_rc.bin) | 仅 BenchSafe，油门固定为零、±90° 全行程倾转 | 不接收 CRSF，拒绝 Flight 和 BenchCalib |
 
 两版 BenchSafe 均只接受零油门，非零请求锁定。台架断开 QS8-S 一拖三的两路 XT60，只经第三路端子给飞控和 UBEC 输入供电。BenchCalib 供独立推力台架标定使用，协议上限 100%。Flight 绝对上限为 95%，另受每个命令帧 `flags[7:4]` 中的油门上限约束。有效档位从 25% 至 95%，间隔 5 个百分点。横滚差动不足时回撤总距，失联接管仍受同一上限约束。
 

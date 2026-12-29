@@ -250,7 +250,7 @@
           $(needleId).style.left = '50%';
         } else {
           $(valId).textContent = `${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
-          const pct = 50 + Math.max(-46, Math.min(46, (deg / 60) * 46));
+          const pct = 50 + Math.max(-46, Math.min(46, (deg / 90) * 46));
           $(needleId).style.left = `${pct.toFixed(1)}%`;
         }
       };
@@ -310,14 +310,14 @@
     if ($('badgeNeutral')) {
       $('badgeNeutral').textContent = hasLegacySw
         ? `旧软件偏置 L ${neuL >= 0 ? '+' : ''}${neuL.toFixed(1)}° / R ${neuR >= 0 ? '+' : ''}${neuR.toFixed(1)}°`
-        : '硬件中位 (2048) · 双向 ±15°';
+        : '硬件中位 (2048) · 双向 ±90°';
       $('badgeNeutral').className = hasLegacySw ? 'badge warn hw-tabular-nums' : 'badge ok hw-tabular-nums';
     }
     const hintEl = document.querySelector('.neutral-hint');
     if (hintEl) {
       hintEl.textContent = hasLegacySw
-        ? '检测到旧版软件偏置，请点「设为当前中位」改写舵机硬件中位（Reg40=128），即可恢复完整 ±15° 双向行程。'
-        : '360° 磁编码硬件校准：解锁后取消「左右联动」分别拖到竖直向上（或上锁手扶竖直），点「设为当前中位」写入舵机 NVS，校准后两侧均保持完整 ±15° 行程。';
+        ? '检测到旧版软件偏置，请点「设为当前中位」改写舵机硬件中位（Reg40=128），即可恢复完整 ±90° 双向行程。'
+        : '360° 磁编码硬件校准：解锁后取消「左右联动」分别拖到竖直向上（或上锁手扶竖直），点「设为当前中位」写入舵机 NVS，校准后两侧均保持完整 ±90° 行程。';
     }
     const benchIdle = isBench && streamLive() && !s.arm_requested && fc && (fc.phase === 'IDLE' || fc.phase === 'LOCKED');
     if ($('btnSetNeutral')) {
@@ -595,7 +595,7 @@
         $('sldTiltR').value = 0;
         $('lblTiltL').textContent = '+0.0°';
         $('lblTiltR').textContent = '+0.0°';
-        showToast(`硬件中位校准完成 (ID21=${r.data.present_l}, ID22=${r.data.present_r})，两侧已恢复完整 ±15° 行程`, 'ok');
+        showToast(`硬件中位校准完成 (ID21=${r.data.present_l}, ID22=${r.data.present_r})，两侧已恢复完整 ±90° 行程`, 'ok');
       }
     });
   }
