@@ -1070,14 +1070,16 @@ void handleAsciiUsbCommand(const char *cmd_str, bool interlock_closed) {
     Serial.print("[MicoAir405v2] USB-C EMERGENCY KILL LATCHED -> LOCKED\r\n");
   } else if (strcmp(cmd_str, "MOTORSTOP") == 0) {
     stopMotorBump();
-    if (!g_ctrl.escEnabled()) escPwmWrite(0, 0);
+    if (!g_ctrl.escEnabled() || (g_ctrl.mode == wd::BenchSafe && g_ctrl.thr_l_pm == 0u && g_ctrl.thr_r_pm == 0u)) {
+      escPwmWrite(0, 0);
+    }
     Serial.print("[MOTORSTOP] ok=1\r\n");
   } else if (strncmp(cmd_str, "MOTORBUMP ", 10) == 0) {
     char side = 0;
     int pct = 0;
     int dur_ms = 0;
-    if (!bench_safe || !interlock_closed) {
-      Serial.print("[MOTORBUMP] rejected (requires disarmed IDLE/LOCKED & interlock) (ok=0)\r\n");
+    if (!bench_zero_allowed || !interlock_closed) {
+      Serial.print("[MOTORBUMP] rejected (requires IDLE/BENCH_SAFE & interlock) (ok=0)\r\n");
     } else if (sscanf(cmd_str + 10, " %c %d %d", &side, &pct, &dur_ms) != 3) {
       Serial.print("[MOTORBUMP] usage: MOTORBUMP <L|R> <1..15> <100..2000> (ok=0)\r\n");
     } else {
@@ -1354,19 +1356,22 @@ void loop() {
     g_ctrlUs = now_us;
     g_actOut = g_inner.stepControl400Hz(g_ctrl, g_snap, post_ms, dt_s);
     if (g_actOut.failsafe_landed) g_ctrl.tick(post_ms, interlock_closed, g_snap.imu_ok, true);
-    if (!g_ctrl.escEnabled()) {
-      if (g_motorBumpUntilMs != 0u &&
-          static_cast<int32_t>(g_motorBumpUntilMs - post_ms) > 0 &&
-          (g_ctrl.phase == wd::Idle || g_ctrl.phase == wd::Locked) &&
-          interlock_closed) {
-        escPwmWrite(g_motorBumpLPm, g_motorBumpRPm);
-      } else {
-        stopMotorBump();
-        escPwmWrite(0, 0);
-      }
+    const bool bump_active =
+        g_motorBumpUntilMs != 0u &&
+        static_cast<int32_t>(g_motorBumpUntilMs - post_ms) > 0 &&
+        interlock_closed &&
+        (g_ctrl.phase == wd::Idle || g_ctrl.phase == wd::Locked ||
+         (g_ctrl.phase == wd::Active && g_ctrl.mode == wd::BenchSafe &&
+          g_ctrl.thr_l_pm == 0u && g_ctrl.thr_r_pm == 0u));
+    if (bump_active) {
+      escPwmWrite(g_motorBumpLPm, g_motorBumpRPm);
     } else {
       stopMotorBump();
-      escPwmWrite(g_actOut.thr_l_pm, g_actOut.thr_r_pm);
+      if (!g_ctrl.escEnabled()) {
+        escPwmWrite(0, 0);
+      } else {
+        escPwmWrite(g_actOut.thr_l_pm, g_actOut.thr_r_pm);
+      }
     }
   }
 

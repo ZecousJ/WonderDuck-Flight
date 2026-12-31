@@ -364,12 +364,15 @@
       $('btnResetNeutral').disabled = !(relaxedIdle && fc && fc.servo_l_ok && fc.servo_r_ok);
     }
     const propsConfirmed = Boolean($('chkPropsRemoved')?.checked);
-    const canMotorBump = isBench && relaxedIdle && !s.killed && propsConfirmed;
+    const motorStateReady = isBench && (relaxedIdle || isBenchPilot) && !s.killed;
+    const canMotorBump = motorStateReady && propsConfirmed;
     if ($('btnMotorTestL')) $('btnMotorTestL').disabled = !canMotorBump;
     if ($('btnMotorTestR')) $('btnMotorTestR').disabled = !canMotorBump;
     if ($('btnMotorStop')) $('btnMotorStop').disabled = !(isBench && streamLive());
     if ($('badgeMotorTest')) {
-      $('badgeMotorTest').textContent = !relaxedIdle ? '请先上锁 IDLE' : (propsConfirmed ? '已确认拆桨 · 可点动' : '先确认拆桨');
+      $('badgeMotorTest').textContent = !motorStateReady
+        ? '等待台架就绪'
+        : (propsConfirmed ? (isBenchPilot ? '舵机已锁死 · 可点动' : '卸力态 · 可点动') : '先确认拆桨');
       $('badgeMotorTest').className = canMotorBump ? 'badge ok' : 'badge warn';
     }
     if (!draggingTilt && !benchTiltInFlight && !benchTiltPending && b.tilt_l_deg !== undefined && b.tilt_r_deg !== undefined) {

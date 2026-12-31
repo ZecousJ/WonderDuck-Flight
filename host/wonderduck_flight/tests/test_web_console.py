@@ -1052,7 +1052,11 @@ def test_bench_props_off_motor_direction_bump_safety(console):
     assert code == 200 and mock.last_motor_bump == ("R", 12, 1000)
     # Immediate stop clears bump
     assert rt.motor_test_action({"action": "stop"})[0] == 200 and mock.last_motor_bump is None
-    # Refused while armed in BENCH_SAFE ACTIVE
+    # Also allowed in BENCH_SAFE ACTIVE for pilot (servos hold upright!) and blocked for non-owner or FLIGHT
     assert rt.arm_request("pilot")[0] == 200
     ticks(115)
-    assert rt.motor_test_action({"action": "bump", "side": "L", "pct": 8, "duration_ms": 1000, "props_removed": True})[0] == 409
+    assert rt.motor_test_action({"client_id": "other", "action": "bump", "side": "L", "pct": 8, "duration_ms": 1000, "props_removed": True})[0] == 409
+    assert rt.motor_test_action({"client_id": "pilot", "action": "bump", "side": "L", "pct": 10, "duration_ms": 1000, "props_removed": True})[0] == 200
+    assert mock.last_motor_bump == ("L", 10, 1000)
+    assert rt.estop()[0] == 200
+    assert rt.motor_test_action({"client_id": "pilot", "action": "bump", "side": "L", "pct": 8, "duration_ms": 1000, "props_removed": True})[0] == 409

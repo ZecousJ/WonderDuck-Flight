@@ -1665,8 +1665,12 @@ class FlightWebRuntime:
             tlm = self.pico.last_telemetry
             if tlm is None or not self._read_ok:
                 return 503, {"ok": False, "error": "飞控遥测无效"}
-            if self.arm.requested or tlm.phase not in (PicoPhase.IDLE, PicoPhase.LOCKED):
-                return 409, {"ok": False, "error": "请先上锁卸力 (IDLE) 后再执行单电机点动测转向"}
+            is_relaxed = (not self.arm.requested) and (tlm.phase in (PicoPhase.IDLE, PicoPhase.LOCKED))
+            is_bench_active = self.arm.requested and tlm.phase == PicoPhase.ACTIVE
+            if not (is_relaxed or is_bench_active):
+                return 409, {"ok": False, "error": "请在 IDLE 态或 BENCH_SAFE ACTIVE（舵机上力保平）态下点动测转向"}
+            if is_bench_active and not self._is_control_owner_locked(payload.get("client_id")):
+                return 409, {"ok": False, "error": f"当前控制权由主控端 ({self.active_client_id}) 持有"}
             side = str(payload.get("side", "")).upper()
             if side not in ("L", "R"):
                 return 400, {"ok": False, "error": f"请选择单侧电机 (L 或 R)，收到: {side}"}
