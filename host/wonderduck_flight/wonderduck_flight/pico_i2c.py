@@ -836,6 +836,15 @@ class MockPicoTransport:
         if len(parts) == 2 and parts[0] == "HXUNZERO":
             sid = int(parts[1])
             return f"[HXUNZERO] id={sid} present=2048 (ok=1)"
+        if len(parts) == 4 and parts[0] == "MOTORBUMP":
+            side, pct, dur = parts[1].upper(), int(parts[2]), int(parts[3])
+            if side not in ("L", "R") or not (1 <= pct <= 15) or not (100 <= dur <= 2000):
+                return "[MOTORBUMP] out of range (ok=0)"
+            self.last_motor_bump = (side, pct, dur)
+            return f"[MOTORBUMP] side={side} pct={pct} ms={dur} (ok=1)"
+        if len(parts) == 1 and parts[0] == "MOTORSTOP":
+            self.last_motor_bump = None
+            return "[MOTORSTOP] ok=1"
         raise OSError(f"Unsupported mock ASCII command: {line}")
 
     def close(self) -> None:
@@ -1032,6 +1041,29 @@ class PicoFlightLink:
                 except ValueError:
                     pass
         return ok, present, reply
+
+    def motor_bump(self, side: str, pct: int, duration_ms: int = 1000, timeout_s: float = 0.4) -> tuple[bool, str]:
+        """Trigger a disarmed props-off low-throttle single-motor direction bump (<=15%, <=2000 ms)."""
+        fn = getattr(self.transport, "send_ascii_and_wait", None)
+        if fn is None:
+            return False, "当前通信链路不支持 USB 电机点动指令 (MOTORBUMP)"
+        side_u = str(side).upper()
+        try:
+            reply = str(fn(f"MOTORBUMP {side_u} {int(pct)} {int(duration_ms)}", "[MOTORBUMP]", timeout_s=timeout_s))
+        except OSError as exc:
+            return False, f"飞控未响应 MOTORBUMP（请确认已刷入新版固件）: {exc}"
+        return ("(ok=1)" in reply), reply
+
+    def motor_stop(self, timeout_s: float = 0.3) -> tuple[bool, str]:
+        """Immediately stop any active disarmed motor direction bump."""
+        fn = getattr(self.transport, "send_ascii_and_wait", None)
+        if fn is None:
+            return False, "unsupported"
+        try:
+            reply = str(fn("MOTORSTOP", "[MOTORSTOP]", timeout_s=timeout_s))
+        except OSError as exc:
+            return False, str(exc)
+        return ("ok=1" in reply), reply
 
     def close(self) -> None:
         # Closing an airborne host must leave the node's local descent in charge.

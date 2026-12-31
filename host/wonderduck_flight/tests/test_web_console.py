@@ -1036,3 +1036,23 @@ def test_bench_servo_neutral_calibration_and_reset(console, tmp_path):
     ticks(2)
     code, res = rt.servo_neutral_action({"client_id": "pilot", "action": "reset", "side": "both"})
     assert code == 200 and res["mode"] == "hardware"
+
+
+def test_bench_props_off_motor_direction_bump_safety(console):
+    rt, mock, ticks = console
+    ticks(2)
+    # Must explicitly confirm props_removed=True
+    assert rt.motor_test_action({"action": "bump", "side": "L", "pct": 8, "duration_ms": 1000})[0] == 400
+    # Hard 15% cap enforced
+    assert rt.motor_test_action({"action": "bump", "side": "L", "pct": 25, "duration_ms": 1000, "props_removed": True})[0] == 400
+    # Valid disarmed props-off bump L and R
+    code, res = rt.motor_test_action({"action": "bump", "side": "L", "pct": 8, "duration_ms": 1000, "props_removed": True})
+    assert code == 200 and mock.last_motor_bump == ("L", 8, 1000)
+    code, res = rt.motor_test_action({"action": "bump", "side": "R", "pct": 12, "duration_ms": 1000, "props_removed": True})
+    assert code == 200 and mock.last_motor_bump == ("R", 12, 1000)
+    # Immediate stop clears bump
+    assert rt.motor_test_action({"action": "stop"})[0] == 200 and mock.last_motor_bump is None
+    # Refused while armed in BENCH_SAFE ACTIVE
+    assert rt.arm_request("pilot")[0] == 200
+    ticks(115)
+    assert rt.motor_test_action({"action": "bump", "side": "L", "pct": 8, "duration_ms": 1000, "props_removed": True})[0] == 409

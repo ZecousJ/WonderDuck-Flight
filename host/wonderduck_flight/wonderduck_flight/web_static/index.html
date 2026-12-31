@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>WonderDuck 6S 飞行控制台</title>
-  <link rel="stylesheet" href="/styles.css?v=20261231" />
+  <link rel="stylesheet" href="/styles.css?v=20261231b" />
 </head>
 <body class="hw-brand-root">
   <!-- Top Navigation & Global E-STOP -->
@@ -258,6 +258,28 @@
           </div>
         </div>
 
+        <div class="subcard">
+          <div class="subcard-head">
+            <h3>无桨电机转向点动测试 (≤15% · 自动停转)</h3>
+            <span class="badge warn" id="badgeMotorTest">先确认拆桨</span>
+          </div>
+          <label class="checkbox-label">
+            <input type="checkbox" id="chkPropsRemoved" />
+            <span>我已确认左右螺旋桨已完全拆除（未装桨）</span>
+          </label>
+          <div class="slider-row">
+            <label for="sldMotorPct">点动油门 (5%–15%)</label>
+            <input type="range" id="sldMotorPct" min="5" max="15" step="1" value="8" />
+            <span class="hw-tabular-nums slider-val" id="lblMotorPct">8%</span>
+          </div>
+          <div class="action-row compact">
+            <button class="btn btn-primary btn-sm" id="btnMotorTestL" disabled>点动左电机 L (1s · 应逆时针 CCW)</button>
+            <button class="btn btn-primary btn-sm" id="btnMotorTestR" disabled>点动右电机 R (1s · 应顺时针 CW)</button>
+            <button class="btn btn-secondary btn-sm" id="btnMotorStop" disabled>立即停转</button>
+          </div>
+          <div class="neutral-hint">仅在 IDLE 上锁态可用，单次点动 1.0 秒自动断油（空格急停随时截断）。建议先在电机轴贴一小段胶带看转向，8% 未起转可逐步调至 10%~12%；转向反了断电对调该侧三相线任意两根即可。</div>
+        </div>
+
       </div>
 
       <!-- ===== FLIGHT PANEL ===== -->
@@ -415,6 +437,6 @@
     </section>
   </main>
 
-  <script src="/app.js?v=20261231"></script>
+  <script src="/app.js?v=20261231b"></script>
 </body>
 </html>

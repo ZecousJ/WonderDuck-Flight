@@ -1366,6 +1366,10 @@ class FlightWebRuntime:
             self._ctrl_wz = 0.0
             self._takeoff_pulse_until_s = 0.0
             self._bench_sweep_start_s = None
+            try:
+                self.pico.motor_stop(timeout_s=0.15)
+            except Exception:
+                pass
             fc_confirmed, ack_phase, err_msg = self._confirm_fc_stop_locked("触发紧急停机 (E-STOP)")
             if fc_confirmed:
                 return 200, {"ok": True, "host_killed": True, "fc_confirmed": True, "phase": ack_phase}
@@ -1643,6 +1647,45 @@ class FlightWebRuntime:
                 "present_r": presents.get(22),
             }
 
+    def motor_test_action(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        action = str(payload.get("action", "bump")).lower()
+        with self._pico_lock, self._lock:
+            if action == "stop":
+                ok, detail = self.pico.motor_stop()
+                self._log("info", "已停止拆桨电机转向点动")
+                return (200 if ok else 503), {"ok": ok, "detail": detail}
+            if action != "bump":
+                return 400, {"ok": False, "error": f"未知电机测试操作: {action}"}
+            if payload.get("props_removed") is not True:
+                return 400, {"ok": False, "error": "必须勾选确认「已拆桨」才能点动测试电机转向"}
+            if self.controller.killed:
+                return 409, {"ok": False, "error": "处于急停锁定状态，请先复位急停"}
+            if self.pico_mode != PicoMode.BENCH_SAFE:
+                return 409, {"ok": False, "error": "仅在 BENCH_SAFE 模式下允许拆桨电机点动"}
+            tlm = self.pico.last_telemetry
+            if tlm is None or not self._read_ok:
+                return 503, {"ok": False, "error": "飞控遥测无效"}
+            if self.arm.requested or tlm.phase not in (PicoPhase.IDLE, PicoPhase.LOCKED):
+                return 409, {"ok": False, "error": "请先上锁卸力 (IDLE) 后再执行单电机点动测转向"}
+            side = str(payload.get("side", "")).upper()
+            if side not in ("L", "R"):
+                return 400, {"ok": False, "error": f"请选择单侧电机 (L 或 R)，收到: {side}"}
+            try:
+                pct = int(round(float(payload.get("pct", 8))))
+                dur_ms = int(round(float(payload.get("duration_ms", 1000))))
+            except (TypeError, ValueError):
+                return 400, {"ok": False, "error": "油门百分比或点动时长格式错误"}
+            if pct < 1 or pct > 15:
+                return 400, {"ok": False, "error": "拆桨转向测试油门硬上限为 1% ~ 15%"}
+            if dur_ms < 100 or dur_ms > 2000:
+                return 400, {"ok": False, "error": "单次点动时长硬上限为 100 ~ 2000 ms"}
+            ok, detail = self.pico.motor_bump(side, pct, dur_ms)
+            if not ok:
+                return 503, {"ok": False, "error": f"电机点动失败: {detail}"}
+            exp = "左电机 L (PWM1，俯视应逆时针 CCW)" if side == "L" else "右电机 R (PWM2，俯视应顺时针 CW)"
+            self._log("ok", f"拆桨转向点动: {exp} · {pct}% × {dur_ms} ms")
+            return 200, {"ok": True, "side": side, "pct": pct, "duration_ms": dur_ms, "detail": detail}
+
     def run_imu_check(self, step: str) -> tuple[int, dict[str, Any]]:
         if step not in ("flat", "nose_up", "left_up"):
             return 400, {"ok": False, "error": f"不支持的 IMU 检测项: {step}"}
@@ -1821,6 +1864,9 @@ def _make_handler(runtime: FlightWebRuntime):
                 self._send_json(code, res)
             elif path in ("/api/bench/neutral", "/api/servo/neutral"):
                 code, res = runtime.servo_neutral_action(body)
+                self._send_json(code, res)
+            elif path == "/api/bench/motor-test":
+                code, res = runtime.motor_test_action(body)
                 self._send_json(code, res)
             elif path == "/api/check/imu":
                 code, res = runtime.run_imu_check(str(body.get("step", "")))

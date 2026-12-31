@@ -211,6 +211,19 @@ int16_t g_lastSentTiltL = wd::kServoAngleUnknown;
 int16_t g_lastSentTiltR = wd::kServoAngleUnknown;
 wd::VoltageFilter g_vbat;
 
+// Disarmed props-off motor direction bump test (hard-capped <=15% throttle & <=2.0s auto-cutoff)
+constexpr uint16_t kMotorBumpMaxPm = 150u;
+constexpr uint32_t kMotorBumpMaxMs = 2000u;
+uint32_t g_motorBumpUntilMs = 0;
+uint16_t g_motorBumpLPm = 0;
+uint16_t g_motorBumpRPm = 0;
+
+inline void stopMotorBump() {
+  g_motorBumpUntilMs = 0;
+  g_motorBumpLPm = 0;
+  g_motorBumpRPm = 0;
+}
+
 // --- RGB Status LEDs (MicoAir405v2: PA8 Blue, PC4 Green, PC5 Red; active LOW per hwdef-bl.dat HAL_LED_ON=0) ---
 inline void ledSet(bool r, bool g, bool b) {
   digitalWrite(kPinLedRed, r ? LOW : HIGH);
@@ -1044,18 +1057,50 @@ void flowBenchPass() {
   }
 }
 
-void handleAsciiUsbCommand(const char *cmd_str) {
+void handleAsciiUsbCommand(const char *cmd_str, bool interlock_closed) {
   const bool bench_safe = (g_ctrl.phase == wd::Idle || g_ctrl.phase == wd::Locked);
   const bool bench_zero_allowed =
       bench_safe || (g_ctrl.mode == wd::BenchSafe && g_ctrl.thr_l_pm == 0 && g_ctrl.thr_r_pm == 0);
   if (strcmp(cmd_str, "KILL") == 0) {
     // Independent USB-C emergency kill (works in ANY phase!)
+    stopMotorBump();
     g_ctrl.lock(wd::Physical);
     escPwmWrite(0, 0);
     publishTelemetry();
     Serial.print("[MicoAir405v2] USB-C EMERGENCY KILL LATCHED -> LOCKED\r\n");
+  } else if (strcmp(cmd_str, "MOTORSTOP") == 0) {
+    stopMotorBump();
+    if (!g_ctrl.escEnabled()) escPwmWrite(0, 0);
+    Serial.print("[MOTORSTOP] ok=1\r\n");
+  } else if (strncmp(cmd_str, "MOTORBUMP ", 10) == 0) {
+    char side = 0;
+    int pct = 0;
+    int dur_ms = 0;
+    if (!bench_safe || !interlock_closed) {
+      Serial.print("[MOTORBUMP] rejected (requires disarmed IDLE/LOCKED & interlock) (ok=0)\r\n");
+    } else if (sscanf(cmd_str + 10, " %c %d %d", &side, &pct, &dur_ms) != 3) {
+      Serial.print("[MOTORBUMP] usage: MOTORBUMP <L|R> <1..15> <100..2000> (ok=0)\r\n");
+    } else {
+      if (side == 'l') side = 'L';
+      if (side == 'r') side = 'R';
+      if ((side != 'L' && side != 'R') || pct < 1 || pct > 15 || dur_ms < 100 ||
+          static_cast<uint32_t>(dur_ms) > kMotorBumpMaxMs) {
+        Serial.print("[MOTORBUMP] out of range (side=L|R, pct=1..15, ms=100..2000) (ok=0)\r\n");
+      } else {
+        const uint16_t pm = static_cast<uint16_t>(pct * 10);
+        g_motorBumpLPm = (side == 'L') ? (pm <= kMotorBumpMaxPm ? pm : kMotorBumpMaxPm) : 0u;
+        g_motorBumpRPm = (side == 'R') ? (pm <= kMotorBumpMaxPm ? pm : kMotorBumpMaxPm) : 0u;
+        g_motorBumpUntilMs = millis() + static_cast<uint32_t>(dur_ms);
+        if (g_motorBumpUntilMs == 0u) g_motorBumpUntilMs = 1u;
+        escPwmWrite(g_motorBumpLPm, g_motorBumpRPm);
+        char msg[88];
+        snprintf(msg, sizeof(msg), "[MOTORBUMP] side=%c pct=%d ms=%d (ok=1)\r\n", side, pct, dur_ms);
+        Serial.print(msg);
+      }
+    }
   } else if (strcmp(cmd_str, "BOOTDFU") == 0) {
     if (bench_safe) {
+      stopMotorBump();
       escPwmWrite(0, 0);
       Serial.print("[MicoAir405v2] Entering STM32 ROM DFU...\r\n");
       Serial.flush();
@@ -1153,7 +1198,7 @@ bool usbLinkPoll(uint32_t now_ms, bool interlock_closed) {
       g_ctrl.packUsbTelemetryV4(frame, g_snap);
       Serial.write(frame, wd::kUsbTlmFrameLenV4);
     } else if (ev == wd::UsbEvent::AsciiLine) {
-      handleAsciiUsbCommand(g_usbParser.ascii_buf);
+      handleAsciiUsbCommand(g_usbParser.ascii_buf, interlock_closed);
     }
   }
   return got_cmd;
@@ -1310,8 +1355,17 @@ void loop() {
     g_actOut = g_inner.stepControl400Hz(g_ctrl, g_snap, post_ms, dt_s);
     if (g_actOut.failsafe_landed) g_ctrl.tick(post_ms, interlock_closed, g_snap.imu_ok, true);
     if (!g_ctrl.escEnabled()) {
-      escPwmWrite(0, 0);
+      if (g_motorBumpUntilMs != 0u &&
+          static_cast<int32_t>(g_motorBumpUntilMs - post_ms) > 0 &&
+          (g_ctrl.phase == wd::Idle || g_ctrl.phase == wd::Locked) &&
+          interlock_closed) {
+        escPwmWrite(g_motorBumpLPm, g_motorBumpRPm);
+      } else {
+        stopMotorBump();
+        escPwmWrite(0, 0);
+      }
     } else {
+      stopMotorBump();
       escPwmWrite(g_actOut.thr_l_pm, g_actOut.thr_r_pm);
     }
   }

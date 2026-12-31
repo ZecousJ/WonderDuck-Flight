@@ -363,6 +363,15 @@
     if ($('btnResetNeutral')) {
       $('btnResetNeutral').disabled = !(relaxedIdle && fc && fc.servo_l_ok && fc.servo_r_ok);
     }
+    const propsConfirmed = Boolean($('chkPropsRemoved')?.checked);
+    const canMotorBump = isBench && relaxedIdle && !s.killed && propsConfirmed;
+    if ($('btnMotorTestL')) $('btnMotorTestL').disabled = !canMotorBump;
+    if ($('btnMotorTestR')) $('btnMotorTestR').disabled = !canMotorBump;
+    if ($('btnMotorStop')) $('btnMotorStop').disabled = !(isBench && streamLive());
+    if ($('badgeMotorTest')) {
+      $('badgeMotorTest').textContent = !relaxedIdle ? '请先上锁 IDLE' : (propsConfirmed ? '已确认拆桨 · 可点动' : '先确认拆桨');
+      $('badgeMotorTest').className = canMotorBump ? 'badge ok' : 'badge warn';
+    }
     if (!draggingTilt && !benchTiltInFlight && !benchTiltPending && b.tilt_l_deg !== undefined && b.tilt_r_deg !== undefined) {
       const bl = Number(b.tilt_l_deg);
       const br = Number(b.tilt_r_deg);
@@ -668,6 +677,39 @@
         $('lblTiltR').textContent = '+0.0°';
         showToast('已清除舵机 NVS 硬件中位偏置', 'ok');
       }
+    });
+  }
+
+  if ($('sldMotorPct')) {
+    $('sldMotorPct').addEventListener('input', (e) => {
+      $('lblMotorPct').textContent = `${e.target.value}%`;
+    });
+  }
+  if ($('chkPropsRemoved')) {
+    $('chkPropsRemoved').addEventListener('change', () => {
+      if (lastSnap) renderSnapshot(lastSnap);
+    });
+  }
+  async function runMotorBump(side) {
+    const pct = Number($('sldMotorPct')?.value || 8);
+    const r = await apiPost('/api/bench/motor-test', {
+      action: 'bump',
+      side,
+      pct,
+      duration_ms: 1000,
+      props_removed: Boolean($('chkPropsRemoved')?.checked),
+    });
+    if (r.ok) {
+      const exp = side === 'L' ? '左电机 L (应俯视逆时针 CCW)' : '右电机 R (应俯视顺时针 CW)';
+      showToast(`已点动 ${exp}：${pct}% × 1.0 秒`, 'ok');
+    }
+  }
+  if ($('btnMotorTestL')) $('btnMotorTestL').addEventListener('click', () => runMotorBump('L'));
+  if ($('btnMotorTestR')) $('btnMotorTestR').addEventListener('click', () => runMotorBump('R'));
+  if ($('btnMotorStop')) {
+    $('btnMotorStop').addEventListener('click', async () => {
+      const r = await apiPost('/api/bench/motor-test', { action: 'stop' });
+      if (r.ok) showToast('已发送电机立即停转指令', 'info');
     });
   }
 
