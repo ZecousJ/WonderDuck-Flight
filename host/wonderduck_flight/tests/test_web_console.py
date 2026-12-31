@@ -990,7 +990,19 @@ def test_bench_servo_neutral_calibration_and_reset(console, tmp_path):
     neutral_path = tmp_path / "servo_neutral.json"
     rt.cfg.servo_neutral_file = str(neutral_path)
 
-    # Arm BENCH_SAFE and drag servos to asymmetric vertical positions (-14.9, +14.4)
+    # 1. Relaxed (IDLE, disarmed) per-side single-hand calibration even when servos are way off center (+150.8 / -82.0)
+    ticks(2)
+    mock.tilt_l_ddeg = 1508
+    mock.tilt_r_ddeg = -820
+    rt.pico.read_telemetry()
+    code, res = rt.servo_neutral_action({"client_id": "pilot", "action": "set", "side": "L"})
+    assert code == 200 and res["relaxed"] is True and res["present_l"] == 2048 and res["present_r"] is None
+    assert mock.tilt_l_ddeg == 0 and mock.tilt_r_ddeg == -820
+    code, res = rt.servo_neutral_action({"client_id": "pilot", "action": "set", "side": "R"})
+    assert code == 200 and res["relaxed"] is True and res["present_r"] == 2048 and res["present_l"] is None
+    assert mock.tilt_l_ddeg == 0 and mock.tilt_r_ddeg == 0
+
+    # 2. Arm BENCH_SAFE and drag servos to asymmetric vertical positions (-14.9, +14.4)
     assert rt.arm_request("pilot")[0] == 200
     ticks(115)
     assert rt.set_bench_control({"client_id": "pilot", "tilt_l_deg": -14.9, "tilt_r_deg": 14.4})[0] == 200

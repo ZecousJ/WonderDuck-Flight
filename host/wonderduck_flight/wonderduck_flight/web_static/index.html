@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>WonderDuck 6S 飞行控制台</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=20261231" />
 </head>
 <body class="hw-brand-root">
   <!-- Top Navigation & Global E-STOP -->
@@ -200,6 +200,36 @@
           <button class="btn btn-secondary btn-lg" id="btnBenchDisarm">上锁卸力 (IDLE)</button>
         </div>
 
+        <div class="subcard neutral-card">
+          <div class="subcard-head">
+            <h3>卸力手动中位校准（无需解锁 · 支持单手逐侧标定）</h3>
+            <span class="badge ok hw-tabular-nums" id="badgeNeutral">已卸力 · 可直接标定</span>
+          </div>
+          <div class="neutral-side-grid">
+            <div class="neutral-side-row">
+              <div class="neutral-side-meta">
+                <span class="neutral-label">左舵机 L (ID 21)</span>
+                <strong class="hw-tabular-nums" id="valNeuCurL">--°</strong>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btnSetNeutralL" title="将左舵机 (ID 21) 当前手扶竖直位置永久设为硬件 0° (2048)">设左舵机中位</button>
+            </div>
+            <div class="neutral-side-row">
+              <div class="neutral-side-meta">
+                <span class="neutral-label">右舵机 R (ID 22)</span>
+                <strong class="hw-tabular-nums" id="valNeuCurR">--°</strong>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btnSetNeutralR" title="将右舵机 (ID 22) 当前手扶竖直位置永久设为硬件 0° (2048)">设右舵机中位</button>
+            </div>
+          </div>
+          <div class="neutral-bar">
+            <div class="neutral-actions">
+              <button class="btn btn-outline-accent btn-sm" id="btnSetNeutral" title="同时将左右两颗舵机当前位置设为硬件 0° (2048)">同时设双侧中位</button>
+              <button class="btn btn-ghost btn-sm" id="btnResetNeutral" title="上锁卸力态将左右舵机 NVS 位置校正寄存器 (Reg 31) 清零">清除硬件中位</button>
+            </div>
+          </div>
+          <div class="neutral-hint">推荐流程：保持上锁卸力（IDLE）→ 一只手扶正左侧电机架竖直向上 → 点「设左舵机中位」；再扶正右侧 → 点「设右舵机中位」。写入 NVS 永久生效并保留 ±90° 全行程。</div>
+        </div>
+
         <div class="subcard">
           <div class="subcard-head">
             <h3>倾转舵机测试 (±90° 全行程)</h3>
@@ -226,18 +256,6 @@
             <button class="btn btn-ghost btn-sm" data-tilt="30,-30">差动 ±30°</button>
             <button class="btn btn-outline-accent btn-sm" id="btnBenchSweep">自动摆动自检</button>
           </div>
-          <div class="safety-divider"></div>
-          <div class="neutral-bar">
-            <div class="neutral-info">
-              <span class="neutral-label">舵机硬件中位</span>
-              <span class="badge ok hw-tabular-nums" id="badgeNeutral">Reg40=128 → 2048 · ±90°</span>
-            </div>
-            <div class="neutral-actions">
-              <button class="btn btn-primary btn-sm" id="btnSetNeutral" title="写入舵机 NVS 硬件中位校准 (Reg 40=128)，当前位置永久变为 2048 (0.0°) 并保持完整 ±90° 行程">设为当前中位</button>
-              <button class="btn btn-ghost btn-sm" id="btnResetNeutral" title="上锁态将舵机 NVS 位置校正寄存器 (Reg 31) 清零">清除硬件中位</button>
-            </div>
-          </div>
-          <div class="neutral-hint">360° 磁编码硬件校准：解锁后取消「左右联动」分别拖到竖直向上（或上锁手扶竖直），点「设为当前中位」写入舵机 NVS，校准后两侧均保持完整 ±90° 行程。</div>
         </div>
 
       </div>
@@ -397,6 +415,6 @@
     </section>
   </main>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261231"></script>
 </body>
 </html>

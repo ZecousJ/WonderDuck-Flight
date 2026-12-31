@@ -302,29 +302,66 @@
     }
     document.querySelectorAll('[data-tilt]').forEach((btn) => { btn.disabled = !isBenchPilot; });
 
-    // Bench tilt sliders & hardware neutral calibration status
+    // Bench tilt sliders & hardware neutral calibration status (supports relaxed IDLE per-side calibration)
     const b = s.bench || {};
     const neuL = Number(b.neutral_l_deg || 0);
     const neuR = Number(b.neutral_r_deg || 0);
     const hasLegacySw = Math.abs(neuL) > 1e-6 || Math.abs(neuR) > 1e-6;
+    const curL = fc && fc.servo_l_ok && fc.tilt_l_deg !== null && fc.tilt_l_deg !== undefined ? Number(fc.tilt_l_deg) : null;
+    const curR = fc && fc.servo_r_ok && fc.tilt_r_deg !== null && fc.tilt_r_deg !== undefined ? Number(fc.tilt_r_deg) : null;
+    const offCenterBig = (curL !== null && Math.abs(curL) > 30) || (curR !== null && Math.abs(curR) > 30);
+    const relaxedIdle = streamLive() && !s.arm_requested && fc && (fc.phase === 'IDLE' || fc.phase === 'LOCKED');
+    const canZero = relaxedIdle || isBenchPilot;
+
+    const renderNeuCur = (elId, deg) => {
+      const el = $(elId);
+      if (!el) return;
+      if (deg === null) {
+        el.textContent = '离线';
+        el.className = 'hw-tabular-nums';
+      } else {
+        el.textContent = `${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
+        el.className = 'hw-tabular-nums ' + (Math.abs(deg) > 30 ? 'warn' : (Math.abs(deg) <= 3 ? 'ok' : ''));
+      }
+    };
+    renderNeuCur('valNeuCurL', curL);
+    renderNeuCur('valNeuCurR', curR);
+
     if ($('badgeNeutral')) {
-      $('badgeNeutral').textContent = hasLegacySw
-        ? `旧软件偏置 L ${neuL >= 0 ? '+' : ''}${neuL.toFixed(1)}° / R ${neuR >= 0 ? '+' : ''}${neuR.toFixed(1)}°`
-        : '硬件中位 (2048) · 双向 ±90°';
-      $('badgeNeutral').className = hasLegacySw ? 'badge warn hw-tabular-nums' : 'badge ok hw-tabular-nums';
+      if (hasLegacySw) {
+        $('badgeNeutral').textContent = `旧软件偏置 L ${neuL >= 0 ? '+' : ''}${neuL.toFixed(1)}° / R ${neuR >= 0 ? '+' : ''}${neuR.toFixed(1)}°`;
+        $('badgeNeutral').className = 'badge warn hw-tabular-nums';
+      } else if (relaxedIdle && offCenterBig) {
+        $('badgeNeutral').textContent = '⚠ 偏离过大 · 请先卸力标定再解锁';
+        $('badgeNeutral').className = 'badge warn hw-tabular-nums';
+      } else if (relaxedIdle) {
+        $('badgeNeutral').textContent = '已卸力 · 可直接手扶标定';
+        $('badgeNeutral').className = 'badge ok hw-tabular-nums';
+      } else if (isBenchPilot) {
+        $('badgeNeutral').textContent = '已解锁 · 可微调后标定';
+        $('badgeNeutral').className = 'badge ok hw-tabular-nums';
+      } else {
+        $('badgeNeutral').textContent = '硬件中位 (2048) · 双向 ±90°';
+        $('badgeNeutral').className = 'badge hw-tabular-nums';
+      }
     }
     const hintEl = document.querySelector('.neutral-hint');
     if (hintEl) {
-      hintEl.textContent = hasLegacySw
-        ? '检测到旧版软件偏置，请点「设为当前中位」改写舵机硬件中位（Reg40=128），即可恢复完整 ±90° 双向行程。'
-        : '360° 磁编码硬件校准：解锁后取消「左右联动」分别拖到竖直向上（或上锁手扶竖直），点「设为当前中位」写入舵机 NVS，校准后两侧均保持完整 ±90° 行程。';
+      hintEl.textContent = offCenterBig && relaxedIdle
+        ? '⚠ 当前舵机偏离 0° 超过 ±30°，请先保持卸力态，单手分别把左/右电机架扶正竖直向上并点「设左/右舵机中位」，归零后再解锁台架防撞支架！'
+        : '推荐流程：保持上锁卸力（IDLE）→ 一只手扶正左侧电机架竖直向上 → 点「设左舵机中位」；再扶正右侧 → 点「设右舵机中位」。写入 NVS 永久生效并保留 ±90° 全行程。';
     }
-    const benchIdle = isBench && streamLive() && !s.arm_requested && fc && (fc.phase === 'IDLE' || fc.phase === 'LOCKED');
+    if ($('btnSetNeutralL')) {
+      $('btnSetNeutralL').disabled = !(canZero && fc && fc.servo_l_ok);
+    }
+    if ($('btnSetNeutralR')) {
+      $('btnSetNeutralR').disabled = !(canZero && fc && fc.servo_r_ok);
+    }
     if ($('btnSetNeutral')) {
-      $('btnSetNeutral').disabled = !((isBenchPilot || benchIdle) && fc && fc.servo_l_ok && fc.servo_r_ok);
+      $('btnSetNeutral').disabled = !(canZero && fc && fc.servo_l_ok && fc.servo_r_ok);
     }
     if ($('btnResetNeutral')) {
-      $('btnResetNeutral').disabled = !(benchIdle && fc && fc.servo_l_ok && fc.servo_r_ok);
+      $('btnResetNeutral').disabled = !(relaxedIdle && fc && fc.servo_l_ok && fc.servo_r_ok);
     }
     if (!draggingTilt && !benchTiltInFlight && !benchTiltPending && b.tilt_l_deg !== undefined && b.tilt_r_deg !== undefined) {
       const bl = Number(b.tilt_l_deg);
@@ -493,7 +530,19 @@
   });
 
   // ---------- BenchSafe Controls ----------
-  $('btnBenchArm').addEventListener('click', () => apiPost('/api/arm'));
+  $('btnBenchArm').addEventListener('click', () => {
+    const fc = lastSnap?.fc;
+    const tl = fc && fc.servo_l_ok && fc.tilt_l_deg !== null && fc.tilt_l_deg !== undefined ? Number(fc.tilt_l_deg) : 0;
+    const tr = fc && fc.servo_r_ok && fc.tilt_r_deg !== null && fc.tilt_r_deg !== undefined ? Number(fc.tilt_r_deg) : 0;
+    if (Math.abs(tl) > 30 || Math.abs(tr) > 30) {
+      const ok = window.confirm(
+        `当前舵机偏离中位较大（左 ${tl >= 0 ? '+' : ''}${tl.toFixed(1)}° / 右 ${tr >= 0 ? '+' : ''}${tr.toFixed(1)}°），` +
+        '直接解锁台架会立刻快速回中 0° 可能撞击支架！\n\n建议先点「取消」，在卸力态手扶竖直并点击「设左/右舵机中位」归零后再解锁。\n\n确定仍要强制解锁吗？'
+      );
+      if (!ok) return;
+    }
+    apiPost('/api/arm');
+  });
   async function disarm() {
     releaseAllHolds();
     const r = await apiPost('/api/disarm');
@@ -582,29 +631,36 @@
     apiPost('/api/bench', { start_sweep: true });
   });
 
-  if ($('btnSetNeutral')) {
-    $('btnSetNeutral').addEventListener('click', async () => {
-      if (benchTiltPending) {
-        await flushBenchTilt();
-      }
-      const r = await apiPost('/api/bench/neutral', { action: 'set', side: 'both' });
-      if (r.ok) {
-        clearBenchTiltQueue();
-        draggingTilt = false;
+  async function calibrateNeutral(side) {
+    if (benchTiltPending) {
+      await flushBenchTilt();
+    }
+    const r = await apiPost('/api/servo/neutral', { action: 'set', side });
+    if (r.ok) {
+      clearBenchTiltQueue();
+      draggingTilt = false;
+      if (side === 'both' || side === 'L') {
         $('sldTiltL').value = 0;
-        $('sldTiltR').value = 0;
         $('lblTiltL').textContent = '+0.0°';
-        $('lblTiltR').textContent = '+0.0°';
-        showToast(`硬件中位校准完成 (ID21=${r.data.present_l}, ID22=${r.data.present_r})，两侧已恢复完整 ±90° 行程`, 'ok');
       }
-    });
+      if (side === 'both' || side === 'R') {
+        $('sldTiltR').value = 0;
+        $('lblTiltR').textContent = '+0.0°';
+      }
+      const label = side === 'L' ? `左舵机 ID21=${r.data.present_l}` : (side === 'R' ? `右舵机 ID22=${r.data.present_r}` : `ID21=${r.data.present_l}, ID22=${r.data.present_r}`);
+      showToast(`硬件中位校准完成 (${label})，当前位置已永久设为 0.0°`, 'ok');
+    }
   }
+
+  if ($('btnSetNeutralL')) $('btnSetNeutralL').addEventListener('click', () => calibrateNeutral('L'));
+  if ($('btnSetNeutralR')) $('btnSetNeutralR').addEventListener('click', () => calibrateNeutral('R'));
+  if ($('btnSetNeutral')) $('btnSetNeutral').addEventListener('click', () => calibrateNeutral('both'));
 
   if ($('btnResetNeutral')) {
     $('btnResetNeutral').addEventListener('click', async () => {
       if (!window.confirm('确认清除左右舵机的 NVS 硬件中位偏置 (Reg 31 = 0)？')) return;
       clearBenchTiltQueue();
-      const r = await apiPost('/api/bench/neutral', { action: 'reset', side: 'both' });
+      const r = await apiPost('/api/servo/neutral', { action: 'reset', side: 'both' });
       if (r.ok) {
         $('sldTiltL').value = 0;
         $('sldTiltR').value = 0;

@@ -1566,13 +1566,17 @@ class FlightWebRuntime:
             if action != "set":
                 return 400, {"ok": False, "error": f"未知操作: {action}"}
 
-            if self.pico_mode != PicoMode.BENCH_SAFE:
-                return 409, {"ok": False, "error": "仅在 BENCH_SAFE 模式下可设置舵机中位"}
             tlm = self.pico.last_telemetry
             if tlm is None or not self._read_ok:
                 return 503, {"ok": False, "error": "飞控遥测无效，无法执行舵机中位校准"}
-            if self.arm.requested and tlm.phase != PicoPhase.ACTIVE:
-                return 409, {"ok": False, "error": "请等待台架进入 ACTIVE（或上锁后手动扶正）再设置中位"}
+            is_relaxed = (not self.arm.requested) and (tlm.phase in (PicoPhase.IDLE, PicoPhase.LOCKED))
+            is_bench_active = (
+                self.pico_mode == PicoMode.BENCH_SAFE
+                and self.arm.requested
+                and tlm.phase == PicoPhase.ACTIVE
+            )
+            if not (is_relaxed or is_bench_active):
+                return 409, {"ok": False, "error": "请先上锁卸力 (IDLE) 后手扶标定，或在 BENCH_SAFE ACTIVE 态标定"}
             if side in ("BOTH", "L") and not tlm.servo_l_ok:
                 return 409, {"ok": False, "error": "左舵机 (ID 21) 未在线，无法设置中位"}
             if side in ("BOTH", "R") and not tlm.servo_r_ok:
@@ -1585,8 +1589,11 @@ class FlightWebRuntime:
                     return 503, {"ok": False, "error": f"舵机 ID {sid} 硬件中位校准失败: {detail}"}
                 presents[sid] = present
 
-            # Hardware encoder is now calibrated to 2048 (0.0 deg) in NVS: clear any legacy software offset!
-            self.pico.set_tilt_neutral_offset_deg(0.0, 0.0)
+            # Hardware encoder is now calibrated to 2048 (0.0 deg) in NVS: clear legacy software offset on calibrated side(s)
+            cur_l, cur_r = self.pico.tilt_neutral_offset_deg
+            new_off_l = 0.0 if side in ("BOTH", "L") else cur_l
+            new_off_r = 0.0 if side in ("BOTH", "R") else cur_r
+            self.pico.set_tilt_neutral_offset_deg(new_off_l, new_off_r)
             if side in ("BOTH", "L"):
                 self._bench_tilt_l_deg = 0.0
                 self._bench_out_l_deg = 0.0
@@ -1597,30 +1604,41 @@ class FlightWebRuntime:
             if self.cfg.servo_neutral_file:
                 p = Path(self.cfg.servo_neutral_file)
                 try:
-                    if p.exists():
+                    if p.exists() and new_off_l == 0.0 and new_off_r == 0.0:
                         p.unlink()
                 except OSError:
                     pass
-            if self.arm.requested and tlm.phase == PicoPhase.ACTIVE:
+            if is_bench_active:
                 try:
-                    self.pico.send_command(PicoMode.BENCH_SAFE, 0.0, 0.0, 0.0, 0.0, enable=True, read_back=False)
+                    self.pico.send_command(
+                        PicoMode.BENCH_SAFE,
+                        0.0,
+                        0.0,
+                        math.radians(self._bench_out_l_deg),
+                        math.radians(self._bench_out_r_deg),
+                        enable=True,
+                        read_back=False,
+                    )
                 except (OSError, ValueError):
                     pass
             try:
                 self.pico.read_telemetry()
             except (OSError, ValueError):
                 pass
+            state_tag = "卸力手动" if is_relaxed else "台架解锁"
             self._log(
                 "ok",
-                f"舵机硬件中位校准成功 (Reg40=128 → 2048): "
+                f"舵机硬件中位校准成功 [{state_tag}] (Reg40=128 → 2048): "
                 + ", ".join(f"ID{k}={v}" for k, v in presents.items())
                 + "，两侧保持完整 ±90° 行程",
             )
             return 200, {
                 "ok": True,
                 "mode": "hardware",
-                "tilt_l_offset_deg": 0.0,
-                "tilt_r_offset_deg": 0.0,
+                "relaxed": is_relaxed,
+                "side": side,
+                "tilt_l_offset_deg": round(new_off_l, 1),
+                "tilt_r_offset_deg": round(new_off_r, 1),
                 "present_l": presents.get(21),
                 "present_r": presents.get(22),
             }
@@ -1706,7 +1724,7 @@ def _make_handler(runtime: FlightWebRuntime):
             raw = fpath.read_bytes()
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", content_type)
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", "no-store, must-revalidate")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
@@ -1801,7 +1819,7 @@ def _make_handler(runtime: FlightWebRuntime):
             elif path == "/api/bench":
                 code, res = runtime.set_bench_control(body)
                 self._send_json(code, res)
-            elif path == "/api/bench/neutral":
+            elif path in ("/api/bench/neutral", "/api/servo/neutral"):
                 code, res = runtime.servo_neutral_action(body)
                 self._send_json(code, res)
             elif path == "/api/check/imu":
