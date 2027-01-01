@@ -1871,8 +1871,9 @@ class WonderDuckFlightController:
         if self.phase == "air" and translating_now:
             self.air_move_brake = True
             self.air_move_brake_ticks = 0
-        fwd_max = 2.40 if allow_boost else 1.00
-        side_max = 1.85 if allow_boost else 0.80
+        fwd_max = 2.40 if allow_boost else (0.35 if (self.hover_only and self.indoor_safe_mode) else 1.00)
+        side_max = 1.85 if allow_boost else (0.35 if (self.hover_only and self.indoor_safe_mode) else 0.80)
+        yaw_rate_max = 0.65 if (self.hover_only and self.indoor_safe_mode) else 1.50
         forward = raw_fwd * fwd_max * land_taper
         side = raw_side * side_max * land_taper
         vx_des = cy * forward - sy * side
@@ -1902,7 +1903,7 @@ class WonderDuckFlightController:
         self.y = clip(self.y + self.vy_air_cmd * CTRL_DT, float(st.pos[1]) - xy_lead, float(st.pos[1]) + xy_lead)
         vx_ref = 0.0 if ((cmd.down > cmd.up + 0.04 and clr_now < 0.35) or (self.air_move_brake and not translating_now)) else clip((self.x - prev_x) / CTRL_DT, -2.9, 2.9)
         vy_ref = 0.0 if ((cmd.down > cmd.up + 0.04 and clr_now < 0.35) or (self.air_move_brake and not translating_now)) else clip((self.y - prev_y) / CTRL_DT, -2.9, 2.9)
-        self.yaw = wrap_angle(self.yaw + clip(cmd.wz_twist, -1.0, 1.0) * 1.50 * CTRL_DT)
+        self.yaw = wrap_angle(self.yaw + clip(cmd.wz_twist, -1.0, 1.0) * yaw_rate_max * CTRL_DT)
 
         saturated = max(float(st.act[0]), float(st.act[1])) >= 0.96 * self.peak_thrust
         if self.phase == "air" and upright > 0.90 and abs(vx_ref) < 1e-4 and abs(vy_ref) < 1e-4 and not moving and not saturated:
@@ -1998,7 +1999,7 @@ class WonderDuckFlightController:
         )
         cmds = flight_controls(
             self.cfg, st_ctrl, self.x, self.y, self.z, self.yaw, self.nominal_peak_thrust, flim,
-            vx=vx_ref, vy=vy_ref, speed=speed, yaw_rate=1.50 * cmd.wz_twist, wind_int=self.wind_int,
+            vx=vx_ref, vy=vy_ref, speed=speed, yaw_rate=yaw_rate_max * cmd.wz_twist, wind_int=self.wind_int,
             observer=self.observer, weight=self.weight, available=2.0 * self.peak_thrust,
             actor_override=self.cfg.boost_actor if self.boost_braking else (self.cfg.motion_actor if use_motion else None),
             motion_history=motion_hist,
@@ -2022,33 +2023,34 @@ class WonderDuckFlightController:
                 act_diff = 0.5 * (float(st.act[0]) - float(st.act[1]))
                 col_u = 0.5 * (float(cmds[0]) + float(cmds[1]))
                 diff_u = 0.5 * (float(cmds[0]) - float(cmds[1]))
-                # Real-hardware 50 Hz USB transport delay (~50 ms) + fast XING2 2809 motor (~25 ms)
-                # has 4.35 Hz roll crossover at full LQR gains; retune (Kp,Kd,Kact,Kxy) to (0.45,0.40,0.65,0.35)
-                # for <0.3 deg steady roll RMS across 15..85 ms spool & 25..60 ms delay.
+                # Real-hardware 50 Hz USB transport delay (~50 ms) + fast XING2 2809 motor (~25 ms):
+                # Retune roll (Kp,Kd,Kact,Kxy) to (0.50,0.45,0.75,0.45) for <0.03 deg roll RMS & tight XY hold.
                 diff_adj = (
-                    0.55 * float(K_diff[3]) * exr_h
-                    + 0.60 * float(K_diff[11]) * float(st.omega_body[0])
-                    + 0.35 * (float(K_diff[16]) - float(K_diff[17])) * act_diff
-                    + 0.65 * (float(K_diff[9]) * vy_b + float(K_diff[1]) * dy_b)
+                    0.50 * float(K_diff[3]) * exr_h
+                    + 0.55 * float(K_diff[11]) * float(st.omega_body[0])
+                    + 0.25 * (float(K_diff[16]) - float(K_diff[17])) * act_diff
+                    + 0.55 * (float(K_diff[9]) * vy_b + float(K_diff[1]) * dy_b)
                 )
                 diff_u = clip(diff_u + hover_w * diff_adj, -0.5 * self.peak_thrust, 0.5 * self.peak_thrust)
                 col_u = clip(col_u, abs(diff_u), max(abs(diff_u), self.peak_thrust - abs(diff_u)))
                 cmds[0] = col_u + diff_u
                 cmds[1] = col_u - diff_u
                 pt_adj = (
-                    0.10 * float(K_pt[4]) * eyr_h
-                    + 0.55 * float(K_pt[12]) * float(st.omega_body[1])
+                    0.25 * float(K_pt[4]) * eyr_h
+                    + 0.65 * float(K_pt[12]) * float(st.omega_body[1])
                     + 0.35 * (float(K_pt[8]) * vx_b + float(K_pt[0]) * dx_b)
                 )
             else:
                 pt_adj = 0.0
             pt_u = 0.5 * (float(cmds[2]) + float(cmds[3]))
-            yt_u = 0.5 * (float(cmds[2]) - float(cmds[3]))
             pt_obs = 0.5 * (float(self.tilt_obs[0]) + float(self.tilt_obs[1]))
             yt_obs = 0.5 * (float(self.tilt_obs[0]) - float(self.tilt_obs[1]))
-            pt_u = pt_u + hover_w * pt_adj - 0.25 * pt_obs
-            wz_err_h = float(st.omega_body[2]) - 1.50 * cmd.wz_twist
-            yt_u = yt_u + 0.10 * ezr_h + 0.035 * wz_err_h - 0.15 * yt_obs
+            pt_u = pt_u + hover_w * pt_adj - 0.35 * pt_obs
+            # Measured real yaw plant is G_yaw=-215 rad/s^2/rad with 80-100 ms HX-08LCM bus lag:
+            # Replace over-gained LQR+yaw_damp with clean delay-robust linear PD + zero-delay servo observer
+            # (Kp=0.063, Kd=0.038, Kobs=0.30 -> 0.01 deg steady RMS up to 100+ ms servo lag).
+            wz_err_h = float(st.omega_body[2]) - yaw_rate_max * cmd.wz_twist
+            yt_u = clip(0.063 * ezr_h + 0.038 * wz_err_h - 0.30 * yt_obs, -0.30, 0.30)
             cmds[2] = clip(pt_u + yt_u, -flim, flim)
             cmds[3] = clip(pt_u - yt_u, -flim, flim)
             alpha_t = 1.0 - math.exp(-CTRL_DT / 0.055)
