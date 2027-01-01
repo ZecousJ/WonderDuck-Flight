@@ -1,5 +1,5 @@
 {
-  "variant": "T7-PETG-v3-21700-real2150g",
+  "variant": "T7-PETG-v3-21700-real2150g-sysid20270101",
   "motor": "iFlight XING2 2809 1250KV",
   "prop": "Gemfan 7040",
   "esc": "Hobbywing XRotor 40A 6S OPTO (40 g each)",
@@ -19,6 +19,12 @@
   "prop_z_m": 0.17845,
   "bench_peak_n": 20.52252,
   "flight_cap_peak_n": 19.496394,
-  "spool_tau_s": 0.055,
-  "peak_current_per_motor_a": 30.36
+  "spool_tau_s": 0.042,
+  "peak_current_per_motor_a": 30.36,
+  "sysid_inertia_kgm2": [
+    0.0334,
+    0.0195,
+    0.0207
+  ],
+  "sysid_date": "2027-01-01"
 }

@@ -1,0 +1,83 @@
+{
+  "date": "2027-01-01",
+  "source_logs": "C:\\Users\\Administrator\\WonderDuckLab\\t7_2150g\\flight_logs_20270101",
+  "airborne_flights_analyzed": [
+    "flight_20240618_053713.csv",
+    "flight_20240618_061918.csv",
+    "flight_20240618_063448.csv",
+    "flight_20240618_065055.csv"
+  ],
+  "mass_kg": 2.15,
+  "composite_inertia_kgm2": {
+    "cad_orig": [
+      0.02844,
+      0.01407,
+      0.02227
+    ],
+    "sysid_calibrated": [
+      0.0334,
+      0.0195,
+      0.0207
+    ],
+    "raw_lsq_roll_r2": 0.887,
+    "raw_lsq_yaw_r2": 0.813
+  },
+  "propulsion": {
+    "hover_vbat_idle_v": 23.69,
+    "hover_vbat_load_v": 21.55,
+    "hover_voltage_sag_v": 2.13,
+    "pack_internal_res_mohm_est": 78.0,
+    "hover_throttle_pct": 72.9,
+    "free_air_thrust_ratio_ge24cm": 1.035,
+    "ground_effect_ratio_15_24cm": 1.07,
+    "ground_effect_ratio_lt15cm": 1.255,
+    "spool_tau_nominal_s": 0.042,
+    "motor_transport_delay_ms": [
+      40,
+      60
+    ],
+    "lr_thrust_bias_n": 0.04
+  },
+  "tilt_servo_hx08lcm": {
+    "roundtrip_delay_ms": 80.0,
+    "arx_r2": 0.879,
+    "aero_load_dc_gain": 0.811,
+    "slew_rate_99pct_deg_s": 388.0,
+    "flight_cmd_limit_deg": 69.9,
+    "hw_mechanical_limit_deg": 75.0
+  },
+  "trim_and_com": {
+    "com_aft_mm_est": [
+      3.6,
+      6.1
+    ],
+    "zero_pitch_torque_tilt_deg": [
+      1.55,
+      2.65
+    ],
+    "yaw_swirl_torque_nm": 0.108,
+    "yaw_eq_scissor_deg": 1.54
+  },
+  "sensors": {
+    "mtf02p_flow_swap_xy": true,
+    "mtf02p_flow_axis_sign": [
+      -1.65,
+      -1.65
+    ],
+    "mtf02p_flow_lag_ms": [
+      20,
+      40
+    ],
+    "imu_airborne_accel_std_mps2": [
+      0.37,
+      0.4,
+      0.92
+    ],
+    "imu_airborne_gyro_std_rad_s": [
+      0.093,
+      0.094,
+      0.239
+    ],
+    "spl06_baro_indoor_propwash_err_m": 0.25
+  }
+}

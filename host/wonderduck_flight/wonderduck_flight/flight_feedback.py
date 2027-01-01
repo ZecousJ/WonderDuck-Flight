@@ -567,6 +567,7 @@ def autoland_controls(
     nominal_peak: float | None = None,
     forced: bool = False,
     max_flare_vxy: float = 0.30,
+    col_offset: float = 0.0,
 ) -> np.ndarray:
     cy, sy = math.cos(yaw), math.sin(yaw)
     exr, eyr, ezr = _axis_angle_error(st.quat, yaw)
@@ -603,6 +604,7 @@ def autoland_controls(
     a_max = max(0.0, (2.0 * peak - weight) / (weight / GRAVITY))
     a_brake = 0.30 * a_max
     clr_brake = max(0.0, clr - 0.18 - max(0.0, -vz) * 0.13 - min(0.28, 0.22 * vxy))
+    is_delay_robust = str(cfg.raw.get("lqrMode", "")).startswith("sysid_delay_robust")
     if a_max == 0.0:
         v_des = 0.0
     elif clr <= 0.26:
@@ -610,7 +612,10 @@ def autoland_controls(
             v_des = clip(1.5 * (0.20 - clr), 0.0, 0.24)
         else:
             v_scale = clip(1.0 - 1.2 * vxy, 0.45, 1.0)
-            v_des = -(0.11 + 0.48 * clr) * v_scale
+            v_des = -(0.12 + 0.48 * clr) * v_scale
+    elif is_delay_robust and not forced:
+        # Smooth, delay-safe controlled descent (avoids free-fall dive & ground-effect bounce!)
+        v_des = -min(0.65, 0.24 + 0.55 * (clr - 0.26))
     else:
         v_des = -min(3.4, math.sqrt(2.0 * a_brake * clr_brake) + 0.14)
 
@@ -633,16 +638,24 @@ def autoland_controls(
     pt_p = 0.5 * (u[2] + u[3])
     yt_p = 0.5 * (u[2] - u[3])
     up_z = 1.0 - 2.0 * (float(st.quat[1]) ** 2 + float(st.quat[2]) ** 2)
-    if vz > v_des + 0.24 and clr > 0.70 and vxy < 0.55 and up_z > 0.85:
+    if (not is_delay_robust) and vz > v_des + 0.24 and clr > 0.70 and vxy < 0.55 and up_z > 0.85:
         col_p = 0.14 * peak
-    res_col_scale = (0.18 if clr < 0.26 else 0.45) * peak
-    diff = clip(diff_p + act[1] * 0.24 * peak, -0.48 * peak, 0.48 * peak)
-    collective = clip(col_p + act[0] * res_col_scale, max(0.10 * peak, abs(diff)), peak - abs(diff))
-    if a_max < 2.0 and vz < min(0.0, v_des) and vz * vz >= 2.0 * a_max * clr:
-        collective = peak - abs(diff)
-    collective = clip(collective, abs(diff), peak - abs(diff))
-    pitch_tilt = clip(pt_p + act[2] * 0.30, -lim, lim)
-    yaw_tilt = clip(yt_p + act[3] * 0.16, -0.35, 0.35)
+    if is_delay_robust and not forced:
+        # Preserve 40-60 ms phase margin on roll during descent, keep full pitch flare authority, & pierce <15cm GE!
+        res_col_scale = (0.16 if clr < 0.26 else 0.24) * peak
+        diff = clip(diff_p + act[1] * 0.05 * peak, -0.45 * peak, 0.45 * peak)
+        collective = clip(col_p + float(col_offset) + act[0] * res_col_scale, max(0.16 * peak, abs(diff)), peak - abs(diff))
+        pitch_tilt = clip(pt_p + act[2] * 0.26, -lim, lim)
+        yaw_tilt = clip(yt_p + act[3] * 0.10, -0.35, 0.35)
+    else:
+        res_col_scale = (0.18 if clr < 0.26 else 0.45) * peak
+        diff = clip(diff_p + act[1] * 0.24 * peak, -0.48 * peak, 0.48 * peak)
+        collective = clip(col_p + float(col_offset) + act[0] * res_col_scale, max(0.10 * peak, abs(diff)), peak - abs(diff))
+        if a_max < 2.0 and vz < min(0.0, v_des) and vz * vz >= 2.0 * a_max * clr:
+            collective = peak - abs(diff)
+        collective = clip(collective, abs(diff), peak - abs(diff))
+        pitch_tilt = clip(pt_p + act[2] * 0.30, -lim, lim)
+        yaw_tilt = clip(yt_p + act[3] * 0.16, -0.35, 0.35)
     return np.array(
         [
             collective + diff,
@@ -1117,4 +1130,16 @@ def wb_air_recover_controls(
     l_sc = np.asarray(meta.get("limbScale", _WB_DEFAULT_REC_LIMB_SCALE), dtype=np.float64)
     limb_delta = np.zeros(14, dtype=np.float64) if meta.get("freezeLimbs") else act18[4:] * l_sc
     cmds = np.array([0.5 * (act18[0] + 1.0) * peak, 0.5 * (act18[1] + 1.0) * peak, act18[2] * lim, act18[3] * lim], dtype=np.float64)
+    if str(cfg.raw.get("lqrMode", "")).startswith("sysid_delay_robust"):
+        up_z = float(r[8])
+        if up_z > 0.86:
+            # Once righted out of the tumble, gently damp 40-60ms bang-bang roll chatter without touching pitch braking!
+            alpha = clip((up_z - 0.86) / 0.10, 0.0, 0.70)
+            col = 0.5 * (cmds[0] + cmds[1])
+            diff_nn = 0.5 * (cmds[0] - cmds[1])
+            diff_damp = 0.45 * diff_nn - 1.1 * float(st.omega_body[0])
+            diff = clip((1.0 - alpha) * diff_nn + alpha * diff_damp, -0.45 * peak, 0.45 * peak)
+            col = clip(col, abs(diff), peak - abs(diff))
+            cmds[0] = col + diff
+            cmds[1] = col - diff
     return act18, cmds, limb_delta

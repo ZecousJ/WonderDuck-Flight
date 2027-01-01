@@ -303,6 +303,9 @@ class WonderDuckFlightController:
         self.vy_air_cmd = 0.0
         self.flare_ticks = 0
         self.auto_land_flare_ticks = 0
+        self.auto_land_ge_trim = 0.0
+        self._last_air_tilt = np.zeros(2, dtype=np.float64)
+        self.td_tilt_hold = np.zeros(2, dtype=np.float64)
         self.foot_ticks = 0
         self.contact_ticks = 0
         self.landed_at = -10.0
@@ -450,6 +453,9 @@ class WonderDuckFlightController:
         self.vy_air_cmd = 0.0
         self.flare_ticks = 0
         self.auto_land_flare_ticks = 0
+        self.auto_land_ge_trim = 0.0
+        self._last_air_tilt = np.zeros(2, dtype=np.float64)
+        self.td_tilt_hold = np.zeros(2, dtype=np.float64)
         self._motion_frames.clear()
         self.boost_braking = False
         self.sprint_plan = None
@@ -926,6 +932,7 @@ class WonderDuckFlightController:
         self.landed_at = self.sim_time
         self._handoff("touchdown_stand", self.cfg.stand_spawn["prev"])
         self.auto_land_flare_ticks = 0
+        self.auto_land_ge_trim = 0.0
         self._motion_frames.clear()
         self.boost_braking = False
         self.sprint_plan = None
@@ -937,9 +944,13 @@ class WonderDuckFlightController:
         self.wb_prev_flight_18.fill(0.0)
         self.wb_prev_rec_18.fill(0.0)
         self.wb_limb_delta_14.fill(0.0)
+        if str(self.cfg.raw.get("lqrMode", "")).startswith("sysid_delay_robust"):
+            self.td_tilt_hold = self._last_air_tilt.copy()
+        else:
+            self.td_tilt_hold.fill(0.0)
         return StepOutput(
             phase="ground", submode="ground",
-            edf_forces_n=np.zeros(2), tilt_rad=np.zeros(2),
+            edf_forces_n=np.zeros(2), tilt_rad=self.td_tilt_hold.copy(),
             joint_targets_14=self._step_ground_onnx(st, joints, velocities, cmd), edf_active=False,
         )
 
@@ -1218,6 +1229,14 @@ class WonderDuckFlightController:
                 )
                 if sw is not None:
                     targets_14, edf4 = sw
+                    if str(self.cfg.raw.get("lqrMode", "")).startswith("sysid_delay_robust"):
+                        ge_trim = clip(4.0 * max(0.0, clr_now - 0.080) + 0.55 * max(0.0, vz), 0.0, 0.32)
+                        edf4 = edf4.copy()
+                        col_sw = 0.5 * (edf4[0] + edf4[1]) * (1.0 - ge_trim)
+                        diff_sw = 0.76 * (0.5 * (edf4[0] - edf4[1])) - 0.48 * float(st.omega_body[0])
+                        diff_sw = clip(diff_sw, -col_sw, col_sw)
+                        edf4[0] = clip(col_sw + diff_sw, 0.0, self.peak_thrust)
+                        edf4[1] = clip(col_sw - diff_sw, 0.0, self.peak_thrust)
                     return StepOutput(
                         phase="ground", submode="spacewalk",
                         edf_forces_n=edf4[:2], tilt_rad=edf4[2:4],
@@ -1342,10 +1361,16 @@ class WonderDuckFlightController:
                         joint_targets_14=targets_14, edf_active=True,
                     )
 
+                if (self.sim_time - self.landed_at) < 0.22 and float(np.max(np.abs(self.td_tilt_hold))) > 0.004:
+                    self.td_tilt_hold *= 0.80
+                    g_tilt = self.td_tilt_hold.copy()
+                else:
+                    self.td_tilt_hold.fill(0.0)
+                    g_tilt = np.zeros(2, dtype=np.float64)
                 return StepOutput(
                     phase="ground", submode="ground",
                     edf_forces_n=np.zeros(2, dtype=np.float64),
-                    tilt_rad=np.zeros(2, dtype=np.float64),
+                    tilt_rad=g_tilt,
                     joint_targets_14=targets_14, edf_active=False,
                 )
 
@@ -1677,8 +1702,19 @@ class WonderDuckFlightController:
                     and vxy_now < 0.85
                     and clr_now > min_clr_exit
                 )
+                calm_delay = (
+                    str(self.cfg.raw.get("lqrMode", "")).startswith("sysid_delay_robust")
+                    and (self.hop_save_ticks == 0)
+                    and upright > 0.90
+                    and wxy_now < 2.6
+                    and wz_now < 3.2
+                    and abs(vz) < 1.35
+                    and clr_now > min_clr_exit
+                )
                 if calm_fast:
                     self.air_recover_calm += 3 if want_fast else 2
+                elif calm_delay:
+                    self.air_recover_calm += 2
                 elif calm_eq:
                     self.air_recover_calm += 1
                 else:
@@ -1719,6 +1755,17 @@ class WonderDuckFlightController:
             elif clr_al > 0.26:
                 self.auto_land_flare_ticks = 0
             max_flare_al = 0.68 if self.auto_land_flare_ticks >= 55 else (0.46 if self.auto_land_flare_ticks >= 26 else 0.30)
+            if not forced_land and clr_al < 0.24:
+                vz_now = float(st.vel_world[2])
+                if clr_al < 0.026 and upright > 0.92 and vz_now > -0.16:
+                    # Gentle final-2.6cm ground-effect cut-in: bleed lift just below 1.0g before foot contact (zero bounce, zero slam!)
+                    self.auto_land_ge_trim = max(-5.4, self.auto_land_ge_trim - 0.22)
+                elif vz_now > -0.10:
+                    self.auto_land_ge_trim = max(-5.2, self.auto_land_ge_trim - 0.095)
+                elif vz_now < -0.22:
+                    self.auto_land_ge_trim = min(0.0, self.auto_land_ge_trim + 0.08)
+            elif clr_al > 0.32:
+                self.auto_land_ge_trim = 0.0
             self.wb_limb_delta_14 *= 0.80
             self.wb_prev_flight_18.fill(0.0)
             cmds = autoland_controls(
@@ -1729,14 +1776,19 @@ class WonderDuckFlightController:
                 nominal_peak=self.nominal_peak_thrust,
                 forced=forced_land,
                 max_flare_vxy=max_flare_al,
+                col_offset=self.auto_land_ge_trim,
             )
             cmds = self._apply_auto_trim(cmds, flim)
+            self._last_air_tilt[:] = cmds[2:4]
             return StepOutput(
                 phase="air", submode="autoland",
                 edf_forces_n=cmds[:2], tilt_rad=cmds[2:4],
                 joint_targets_14=air_joints, edf_active=True,
             )
         self.auto_land_flare_ticks = 0
+        self.auto_land_ge_trim = 0.0
+        self._last_air_tilt = np.zeros(2, dtype=np.float64)
+        self.td_tilt_hold = np.zeros(2, dtype=np.float64)
 
         # Priority 4: Normal flight (`lqrCore` + `flightActor`, 10 km/h sprint boost, auto flare)
         speed = 0.75 * (cmd.up - cmd.down) if cmd.up >= cmd.down else 0.55 * (cmd.up - cmd.down)
