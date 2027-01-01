@@ -140,10 +140,10 @@ class WebConsoleConfig:
     toss_delay_ms: int = 240
     toss_min_tof_m: float = 0.60
     # T7 real-hardware MTF-02P optical-flow calibration (mounted FRD rotated 90 deg CW under
-    # 03_battery_shelf, MSP v2 scale ~1.55x; measured corr(fx,gx)=-0.935, corr(fy,gy)=+0.867).
+    # 03_battery_shelf, MSP v2 scale ~1.65x; measured corr(fx,gx)=-0.935, corr(fy,gy)=+0.867).
     flow_swap_xy: bool = True
-    flow_axis_sign: tuple[float, float] = (-1.55, -1.55)
-    flow_max_weight: float = 0.22
+    flow_axis_sign: tuple[float, float] = (-1.65, -1.65)
+    flow_max_weight: float = 0.28
     flow_gyro_gate_rad_s: float = 1.8
 
 
@@ -1856,6 +1856,7 @@ class FlightWebRuntime:
                 "col_n": round(trm.col_n, 2),
                 "diff_n": round(trm.diff_n, 2),
                 "pitch_deg": round(math.degrees(trm.pitch_rad), 2),
+                "hover_pitch_deg": round(math.degrees(trm.hover_pitch_rad), 2),
                 "yaw_deg": round(math.degrees(trm.yaw_rad), 2),
                 "learned_ticks": int(trm.learned_ticks),
             },

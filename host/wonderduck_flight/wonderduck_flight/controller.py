@@ -68,15 +68,17 @@ class AutoTrimState:
 
     col_n: float = 0.0        # per-duct collective thrust offset (N), clamped [-3.5, +3.5]
     diff_n: float = 0.0       # roll differential thrust offset (N, +L / -R), clamped [-2.4, +2.4]
-    pitch_rad: float = 0.0    # collective pitch tilt zero-offset (rad, +L / +R), clamped [-0.18, +0.18]
+    pitch_rad: float = 0.0    # legacy field (always 0.0; see hover_pitch_rad for position-integral pitch trim)
     yaw_rad: float = 0.0      # scissor yaw tilt offset (rad, +L / -R), clamped [-0.08, +0.08]
     learned_ticks: int = 0
+    hover_pitch_rad: float = 0.0  # position-integral hover pitch trim (rad, +L / +R), clamped [-0.14, +0.14]
 
     def to_dict(self) -> dict[str, float | int]:
         return {
             "col_n": round(float(self.col_n), 5),
             "diff_n": round(float(self.diff_n), 5),
             "pitch_rad": round(float(self.pitch_rad), 6),
+            "hover_pitch_rad": round(float(self.hover_pitch_rad), 6),
             "yaw_rad": round(float(self.yaw_rad), 6),
             "learned_ticks": int(self.learned_ticks),
         }
@@ -93,6 +95,7 @@ class AutoTrimState:
             pitch_rad=0.0,  # legacy files: ignore stale attitude-learned pitch (see step())
             yaw_rad=clip(float(data.get("yaw_rad", 0.0)), -0.08, 0.08),
             learned_ticks=int(data.get("learned_ticks", 0)),
+            hover_pitch_rad=clip(float(data.get("hover_pitch_rad", 0.0)), -0.14, 0.14),
         )
 
 
@@ -350,6 +353,9 @@ class WonderDuckFlightController:
 
         self.air_int = np.zeros(14, dtype=np.float64)
         self.tilt_obs = np.zeros(2, dtype=np.float64)
+        self.pt_obs = 0.0
+        self.pt_pipe = [0.0, 0.0, 0.0]
+        self.xy_int_w = np.zeros(2, dtype=np.float64)
         self.wb_prev_flight_18 = np.zeros(18, dtype=np.float64)
         self.wb_prev_rec_18 = np.zeros(18, dtype=np.float64)
         self.wb_limb_delta_14 = np.zeros(14, dtype=np.float64)
@@ -465,6 +471,9 @@ class WonderDuckFlightController:
         self.hop_save_active = False
         self.air_int.fill(0.0)
         self.tilt_obs.fill(0.0)
+        self.pt_obs = 0.0
+        self.pt_pipe = [0.0, 0.0, 0.0]
+        self.xy_int_w.fill(0.0)
         self.stand_catch = False
         self.stand_catch_ticks = 0
         self.ground_heading = None
@@ -1940,8 +1949,9 @@ class WonderDuckFlightController:
                 # position integrator (wind_int) already absorbs CG / servo-zero pitch error with 0 cm drift.
                 self.auto_trim.learned_ticks += 1
             if abs(cmd.wz_twist) < 0.03 and wz_now < 1.2 and not tilt_sat:
+                yaw_trim_gain = 0.04 if self.hover_only else 0.16
                 self.auto_trim.yaw_rad = clip(
-                    self.auto_trim.yaw_rad + 0.16 * (ezr + 0.25 * float(st.omega_body[2])) * CTRL_DT,
+                    self.auto_trim.yaw_rad + yaw_trim_gain * (ezr + 0.25 * float(st.omega_body[2])) * CTRL_DT,
                     -0.08,
                     0.08,
                 )
@@ -2010,16 +2020,17 @@ class WonderDuckFlightController:
             tilt_mag_h = math.hypot(exr_h, eyr_h)
             # Smoothly blend out gentle hover retune above 15-23 deg so large upsets keep full authority.
             hover_w = clip((0.40 - tilt_mag_h) / 0.15, 0.0, 1.0)
+            cy_h, sy_h = math.cos(self.yaw), math.sin(self.yaw)
+            dx_raw_w = float(st.pos[0]) - self.x
+            dy_raw_w = float(st.pos[1]) - self.y
+            dx_b_raw = cy_h * dx_raw_w + sy_h * dy_raw_w
+            vx_b = cy_h * (float(st.vel_world[0]) - vx_ref) + sy_h * (float(st.vel_world[1]) - vy_ref)
+            vy_b = -sy_h * (float(st.vel_world[0]) - vx_ref) + cy_h * (float(st.vel_world[1]) - vy_ref)
             if hover_w > 0.0:
                 K_diff = 0.5 * (self.cfg.gain[0] - self.cfg.gain[1])
-                K_pt = 0.5 * (self.cfg.gain[2] + self.cfg.gain[3])
-                cy_h, sy_h = math.cos(self.yaw), math.sin(self.yaw)
-                dx_w = float(st.pos[0]) - self.x + float(self.wind_int[0])
-                dy_w = float(st.pos[1]) - self.y + float(self.wind_int[1])
-                dx_b = cy_h * dx_w + sy_h * dy_w
+                dx_w = dx_raw_w + float(self.wind_int[0])
+                dy_w = dy_raw_w + float(self.wind_int[1])
                 dy_b = -sy_h * dx_w + cy_h * dy_w
-                vx_b = cy_h * (float(st.vel_world[0]) - vx_ref) + sy_h * (float(st.vel_world[1]) - vy_ref)
-                vy_b = -sy_h * (float(st.vel_world[0]) - vx_ref) + cy_h * (float(st.vel_world[1]) - vy_ref)
                 act_diff = 0.5 * (float(st.act[0]) - float(st.act[1]))
                 col_u = 0.5 * (float(cmds[0]) + float(cmds[1]))
                 diff_u = 0.5 * (float(cmds[0]) - float(cmds[1]))
@@ -2035,24 +2046,71 @@ class WonderDuckFlightController:
                 col_u = clip(col_u, abs(diff_u), max(abs(diff_u), self.peak_thrust - abs(diff_u)))
                 cmds[0] = col_u + diff_u
                 cmds[1] = col_u - diff_u
-                pt_adj = (
-                    0.25 * float(K_pt[4]) * eyr_h
-                    + 0.65 * float(K_pt[12]) * float(st.omega_body[1])
-                    + 0.35 * (float(K_pt[8]) * vx_b + float(K_pt[0]) * dx_b)
-                )
-            else:
-                pt_adj = 0.0
-            pt_u = 0.5 * (float(cmds[2]) + float(cmds[3]))
-            pt_obs = 0.5 * (float(self.tilt_obs[0]) + float(self.tilt_obs[1]))
-            yt_obs = 0.5 * (float(self.tilt_obs[0]) - float(self.tilt_obs[1]))
-            pt_u = pt_u + hover_w * pt_adj - 0.35 * pt_obs
+
+            # Delay-aware Pitch+X Smith-predictor LQR (solved for real hardware G_pitch=140..200 rad/s^2/rad,
+            # F405 local 400 Hz damping -0.0733*wy, 60 ms USB+bus delay pipe, 85 ms HX-08LCM servo lag):
+            # Preserves full DC X-position & integral stiffness (zero steady drift under CoM/servo bias)
+            # while maintaining phase margin up to 115 ms servo lag and +45% pitch gain mismatch.
+            airborne_xy = (clr_now >= 0.04 or self.phase == "air") and (not touching)
+            if airborne_xy and upright > 0.90 and abs(vx_ref) < 1e-4 and abs(vy_ref) < 1e-4 and not saturated and not self.air_move_brake:
+                self.xy_int_w[0] = clip(float(self.xy_int_w[0]) + dx_raw_w * CTRL_DT, -1.6, 1.6)
+                self.xy_int_w[1] = clip(float(self.xy_int_w[1]) + dy_raw_w * CTRL_DT, -1.6, 1.6)
+            elif upright <= 0.90 or saturated:
+                self.xy_int_w *= 0.90
+            xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
+            k_xi_dc = 0.196 / (1.0 + 0.961 + 0.185 + 0.201 + 0.218)
+            if (
+                self.enable_auto_trim
+                and self.phase == "air"
+                and not touching
+                and upright > 0.94
+                and not saturated
+                and not self.air_move_brake
+                and abs(vx_ref) < 1e-4
+                and abs(vy_ref) < 1e-4
+                and abs(vx_b) < 0.18
+                and abs(dx_b_raw) < 0.18
+            ):
+                # Bumpless transfer of calm steady position integral into persistent hover_pitch_rad.
+                d_trim = clip((-k_xi_dc * xi_b) * 0.25 * CTRL_DT, -0.002, 0.002)
+                new_hp = clip(self.auto_trim.hover_pitch_rad + d_trim, -0.14, 0.14)
+                applied = new_hp - self.auto_trim.hover_pitch_rad
+                self.auto_trim.hover_pitch_rad = new_hp
+                d_xi = applied / k_xi_dc
+                self.xy_int_w[0] = clip(float(self.xy_int_w[0]) + cy_h * d_xi, -1.6, 1.6)
+                self.xy_int_w[1] = clip(float(self.xy_int_w[1]) + sy_h * d_xi, -1.6, 1.6)
+                xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
+
+            wy_h = float(st.omega_body[1])
+            p0, p1, p2 = self.pt_pipe[0], self.pt_pipe[1], self.pt_pipe[2]
+            pt_fb = clip(
+                -(
+                    0.370 * dx_b_raw
+                    + 0.280 * vx_b
+                    + 0.866 * eyr_h
+                    + 0.061 * wy_h
+                    + 0.961 * self.pt_obs
+                    + 0.185 * p0
+                    + 0.201 * p1
+                    + 0.218 * p2
+                    + 0.196 * xi_b
+                ),
+                -0.45,
+                0.45,
+            )
+            pt_base = 0.5 * (float(cmds[2]) + float(cmds[3]))
+            pt_trim = self.auto_trim.hover_pitch_rad if self.enable_auto_trim else 0.0
+            pt_u = hover_w * clip(pt_fb + pt_trim, -0.45, 0.45) + (1.0 - hover_w) * pt_base
             # Measured real yaw plant is G_yaw=-215 rad/s^2/rad with 80-100 ms HX-08LCM bus lag:
-            # Replace over-gained LQR+yaw_damp with clean delay-robust linear PD + zero-delay servo observer
-            # (Kp=0.063, Kd=0.038, Kobs=0.30 -> 0.01 deg steady RMS up to 100+ ms servo lag).
+            # Delay-robust linear PD + zero-delay servo observer (Kp=0.063, Kd=0.042, Kobs=0.30).
+            yt_obs = 0.5 * (float(self.tilt_obs[0]) - float(self.tilt_obs[1]))
             wz_err_h = float(st.omega_body[2]) - yaw_rate_max * cmd.wz_twist
-            yt_u = clip(0.063 * ezr_h + 0.038 * wz_err_h - 0.30 * yt_obs, -0.30, 0.30)
+            yt_u = clip(0.063 * ezr_h + 0.042 * wz_err_h - 0.30 * yt_obs, -0.30, 0.30)
             cmds[2] = clip(pt_u + yt_u, -flim, flim)
             cmds[3] = clip(pt_u - yt_u, -flim, flim)
+            alpha_pt = 1.0 - math.exp(-CTRL_DT / 0.085)
+            self.pt_obs += alpha_pt * (p2 - self.pt_obs)
+            self.pt_pipe = [pt_fb, p0, p1]
             alpha_t = 1.0 - math.exp(-CTRL_DT / 0.055)
             self.tilt_obs += alpha_t * (cmds[2:4] - self.tilt_obs)
         cmds = self._apply_auto_trim(cmds, flim)

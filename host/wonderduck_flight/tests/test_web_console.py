@@ -1137,3 +1137,46 @@ def test_hover_only_smooth_air_transition_and_flow_calibration(tmp_path: Path) -
     assert abs(float(out_air.tilt_rad[0]) - float(out_to.tilt_rad[0])) < math.radians(2.0)
     assert abs(float(out_air.tilt_rad[1]) - float(out_to.tilt_rad[1])) < math.radians(2.0)
     assert abs(float(out_air.edf_forces_n[0] - out_air.edf_forces_n[1])) < 0.5
+
+    # 3. hover_only preserves strong DC X-position restoring tilt against sustained backward drift
+    #    (regression against 065055 backward drift caused by DC attenuation) and persists hover_pitch_rad.
+    from wonderduck_flight.controller import AutoTrimState
+
+    ctrl_x = WonderDuckFlightController(
+        assets_dir=ASSETS_DIR,
+        load_ground_onnx=False,
+        hover_only=True,
+        tethered_max_z_m=0.30,
+        indoor_safe_mode=True,
+        indoor_tilt_cutoff_deg=35.0,
+    )
+    ctrl_x.phase = "air"
+    ctrl_x.x = 0.0
+    ctrl_x.y = 0.0
+    ctrl_x.z = 0.30
+    ctrl_x.yaw = 0.0
+    st_drift = FlightState(
+        pos=np.array([-0.15, 0.0, 0.30]),
+        quat=np.array([1.0, 0.0, 0.0, 0.0]),
+        vel_world=np.array([-0.18, 0.0, 0.0]),
+        omega_body=np.zeros(3),
+        tilt_pos=np.zeros(2),
+        tilt_vel=np.zeros(2),
+        act=np.array([10.5, 10.5]),
+        foot_clearance=0.20,
+    )
+    out_d = None
+    for _ in range(50):
+        out_d = ctrl_x.step(
+            st_drift, HOME_POSE_14.copy(), np.zeros(14), FlightCommandInput(), vbat_v=23.8, grounded_hint=False
+        )
+    assert out_d is not None
+    pt_deg = math.degrees(0.5 * (float(out_d.tilt_rad[0]) + float(out_d.tilt_rad[1])))
+    assert pt_deg >= 3.0, f"expected strong forward restoring tilt >=3.0 deg, got {pt_deg:.2f} deg"
+
+    trim_file = tmp_path / "auto_trim_hover.json"
+    trm = AutoTrimState(col_n=0.5, diff_n=-0.2, pitch_rad=0.05, yaw_rad=0.02, hover_pitch_rad=0.03)
+    trm.save(trim_file)
+    loaded = AutoTrimState.load(trim_file)
+    assert loaded.pitch_rad == 0.0
+    assert abs(loaded.hover_pitch_rad - 0.03) < 1e-5
