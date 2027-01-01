@@ -48,15 +48,15 @@ class ThrustCalibration:
 
     @classmethod
     def twin7_21700(cls) -> "ThrustCalibration":
-        """iFlight XING2 2809 1250KV + Gemfan 7040 6S bench curve (30.36 A/motor, 20.5225 N peak @ 23.56 V)."""
-        curve = (0.00, 0.12, 1.45, 5.67999, 7.78914, 10.73214, 14.04792, 16.89282, TWIN7_PEAK_THRUST_N)
+        """iFlight XING2 2809 1250KV + Gemfan 7040 6S bench curve remapped to Hobbywing XRotor 40A OPTO (1100-1940 us, 15% start deadzone)."""
+        curve = (0.00, 0.00, 0.12, 1.45, 5.67999, 7.78914, 10.73214, 14.04792, 16.89282, 20.50, TWIN7_PEAK_THRUST_N)
         cal = cls(
             nominal_vbat_v=TWIN7_NOMINAL_BENCH_VBAT_V,
             voltage_exp=1.95,
-            min_spin_throttle=0.04,
+            min_spin_throttle=0.16,
             peak_current_per_motor_a=TWIN7_PEAK_CURRENT_PER_MOTOR_A,
             current_exp=2.65,
-            throttle_points=(0.00, 0.05, 0.25, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00),
+            throttle_points=(0.00, 0.14, 0.16, 0.324, 0.529, 0.612, 0.694, 0.776, 0.858, 0.940, 1.000),
             thrust_l_n=curve,
             thrust_r_n=curve,
         )

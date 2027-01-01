@@ -1,15 +1,15 @@
 {
-  "variant": "T7-PETG-v3-21700",
+  "variant": "T7-PETG-v3-21700-real2150g",
   "motor": "iFlight XING2 2809 1250KV",
   "prop": "Gemfan 7040",
   "esc": "Hobbywing XRotor 40A 6S OPTO (40 g each)",
   "battery": "6S1P 21700 (EVE 40PL/50PL, 465 g max)",
-  "petg_mass_kg": 2.438949420505312,
+  "petg_mass_kg": 2.15,
   "solid_mass_kg": 2.7268228447837273,
   "petg_com_m": [
-    -0.050517470602426734,
-    -5.156476273635862e-05,
-    0.0444578465751941
+    -0.05060295692026621,
+    -7.124607676423947e-05,
+    0.04472550620807425
   ],
   "pivot_m": [
     -0.0505229557325565,

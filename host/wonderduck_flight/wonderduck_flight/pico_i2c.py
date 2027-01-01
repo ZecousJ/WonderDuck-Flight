@@ -751,7 +751,7 @@ class MockPicoTransport:
         if not enable or req_mode != self.mode:
             return
         max_thr = cap_pm
-        max_tilt = 900
+        max_tilt = 750
         if tl > max_thr or tr > max_thr or abs(al) > max_tilt or abs(ar) > max_tilt:
             if self.phase in (PicoPhase.ACTIVE, PicoPhase.FAILSAFE):
                 tl = min(tl, max_thr)

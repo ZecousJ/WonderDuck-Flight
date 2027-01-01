@@ -12,8 +12,9 @@ from .controller import WonderDuckFlightController
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("assets", type=Path)
+    parser.add_argument("--hover-only", action="store_true", help="Only load ground + hover/autoland models")
     args = parser.parse_args()
-    controller = WonderDuckFlightController(args.assets)
+    controller = WonderDuckFlightController(args.assets, hover_only=args.hover_only)
     for key, session in controller.sessions.items():
         obs = np.zeros(session.in_dim, dtype=np.float32)
         samples = []

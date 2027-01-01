@@ -708,7 +708,24 @@ def cmd_run(args: argparse.Namespace) -> int:
         )
     if args.sim:
         args.auto_trim_file = None
-    pico = _open_pico(args, max_throttle=args.max_throttle)
+    kind, usb_port, _i2c_bus = _resolve_transport_args(args)
+    if getattr(args, "wait_usb", False) and not args.sim and kind == "usb":
+        waited = False
+        while not stop_flag:
+            try:
+                pico = _open_pico(args, max_throttle=args.max_throttle)
+                if waited:
+                    print(f"[run] MicoAir405v2 USB detected ({getattr(pico.transport, 'path', usb_port)}); starting control loop.", flush=True)
+                break
+            except (FileNotFoundError, OSError):
+                if not waited:
+                    print("[run] Waiting for MicoAir405v2 USB-C (/dev/ttyACM*) ... (flight kit unpowered; CPU idle)", flush=True)
+                    waited = True
+                time.sleep(1.0)
+        if stop_flag:
+            return 0
+    else:
+        pico = _open_pico(args, max_throttle=args.max_throttle)
     if args.require_cal and not args.thrust_lut:
         print("ERROR: --require-cal set but no --thrust-lut provided. Run `calibrate-thrust` first.")
         pico.transport.close()
@@ -746,12 +763,18 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"[run] Loaded saved hardware Auto-Trim from {args.auto_trim_file}: {init_trim.to_dict()}", flush=True)
         except Exception as exc:
             print(f"[run] WARN: Failed to load {args.auto_trim_file} ({exc}); starting from zero trim.", flush=True)
+    hover_only = bool(getattr(args, "hover_only", False))
+    enable_spacewalk = not (hover_only or getattr(args, "no_spacewalk", False))
+    enable_getup = not (hover_only or getattr(args, "no_getup", False))
     controller = WonderDuckFlightController(
         assets_dir=args.assets,
         load_ground_onnx=not args.no_ground_onnx,
         peak_thrust_n=max(2.0, eff_peak),
         robot_mass_kg=eff_mass_kg,
-        enable_flips=not args.no_flips,
+        enable_flips=(not args.no_flips) and (not hover_only),
+        enable_spacewalk=enable_spacewalk,
+        enable_getup=enable_getup,
+        hover_only=hover_only,
         tethered_max_z_m=args.tethered_max_z,
         enable_auto_trim=not args.no_auto_trim,
         initial_auto_trim=init_trim,
@@ -776,7 +799,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             trunk_imu = TrunkI2cImu(args.imu_bus, args.imu_addr)
         except OSError as exc:
             print(f"[run] WARN: Trunk I2C IMU unavailable ({exc}); falling back to MicoAir405v2 BMI088.")
-    gamepad = None if args.sim else GamepadInput(args.joystick)
+    gamepad = None if args.sim else GamepadInput(args.joystick, hover_only=hover_only)
 
     pico_mode = PicoMode.BENCH_SAFE if args.bench_safe else PicoMode.FLIGHT
     arm = ArmSupervisor()
@@ -820,7 +843,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             previous_tick = now
 
             # 1. Read pilot input & handle gamepad disconnect fail-safe
-            cmd_in = gamepad.poll() if gamepad is not None else FlightCommandInput()
+            cmd_in = gamepad.poll(airborne=(controller.phase != "ground")) if gamepad is not None else FlightCommandInput()
             if gamepad is not None and getattr(gamepad, "disconnected", False):
                 if controller.phase != "ground":
                     if not gamepad_fault_autoland:
@@ -1144,6 +1167,10 @@ def cmd_web(args: argparse.Namespace) -> int:
         auto_trim_file=args.auto_trim_file or None,
         servo_port=args.servo_port,
         use_leg_servos=bool(args.with_leg_servos),
+        hover_only=bool(getattr(args, "hover_only", False)),
+        joystick=getattr(args, "joystick", DEFAULT_JOYSTICK_DEV),
+        wait_usb=bool(getattr(args, "wait_usb", False)),
+        start_mode=getattr(args, "start_mode", "bench_safe"),
     )
     return serve_web_console(cfg)
 
@@ -1214,6 +1241,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp_run.add_argument("--allow-partial-servos", action="store_true", help="Permit partial tilt feedback for arming only. Both servos must centre before thrust.")
     sp_run.add_argument("--outdoor-unrestricted", action="store_true", help="Disable indoor >55 deg tilt cutoff (outdoor full-attitude flight only)")
     sp_run.add_argument("--no-flips", action="store_true", help="Disable 360 deg flips")
+    sp_run.add_argument("--no-spacewalk", action="store_true", help="Disable Spacewalk (skip loading spacewalk/glide-stand ONNX)")
+    sp_run.add_argument("--no-getup", action="store_true", help="Disable flight/ground getup (skip loading recover/post-rise ONNX)")
+    sp_run.add_argument("--hover-only", action="store_true", help="Hover & ground control only (disables spacewalk, flips, getup, boost/berserk)")
+    sp_run.add_argument("--wait-usb", action="store_true", help="Idle-wait for MicoAir405v2 /dev/ttyACM* instead of exiting when flight kit is unpowered")
     sp_run.add_argument("--no-servos", action="store_true", help="Run EDF backpack only without opening /dev/ttyS3")
     sp_run.add_argument("--no-trunk-imu", action="store_true", help="Use MicoAir405v2 BMI088 instead of /dev/i2c-5 0x50")
     sp_run.add_argument("--no-ground-onnx", action="store_true", help="Skip loading ONNX ground networks")
@@ -1234,6 +1265,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp_web.add_argument("--auto-trim-file", default="auto_trim.json", help="Path to load/save 4-axis Auto-Trim JSON")
     sp_web.add_argument("--servo-port", default=DEFAULT_SERVO_PORT, help="HX leg servo serial port (default /dev/ttyS3)")
     sp_web.add_argument("--with-leg-servos", action="store_true", help="Attach 15-joint leg HX servo bus (stop robotd first)")
+    sp_web.add_argument("--hover-only", action="store_true", help="Hover & ground control only (disables spacewalk, flips, getup, boost/berserk)")
+    sp_web.add_argument("--joystick", default=DEFAULT_JOYSTICK_DEV, help="Linux joydev path for PS3/Xbox gamepad (default /dev/input/js0)")
+    sp_web.add_argument("--wait-usb", action="store_true", help="Start HTTP server even while flight kit USB is unpowered; auto-attach when powered on")
+    sp_web.add_argument("--start-mode", choices=("bench_safe", "flight"), default="bench_safe", help="Initial mode (default bench_safe; flight starts disarmed)")
     sp_web.set_defaults(func=cmd_web)
     return p
 

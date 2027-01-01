@@ -919,7 +919,7 @@ def air_recover_controls(
     cfg: ParsedFlightPolicy,
     st: FlightState,
     peak: float,
-    recover_lim: float = 1.48,
+    recover_lim: float = 1.22,
     foot_clearance: float | None = None,
     weight: float | None = None,
     live_peak: float | None = None,
@@ -952,7 +952,7 @@ def air_recover_controls(
         ],
         dtype=np.float64,
     )
-    lim = min(1.48, float(recover_lim))
+    lim = min(1.22, float(recover_lim))
     if net is None or net[0][0].shape[1] != raw.shape[0] + int(supply):
         trim_col = 0.5 * (cfg.trim[0] + cfg.trim[1])
         return np.array([trim_col, trim_col, 0.0, 0.0], dtype=np.float64)
@@ -1065,7 +1065,7 @@ def wb_air_recover_controls(
     joint_vel_14: np.ndarray,
     home_14: np.ndarray,
     peak: float,
-    recover_lim: float = 1.48,
+    recover_lim: float = 1.22,
     foot_clearance: float | None = None,
     weight: float | None = None,
     live_peak: float | None = None,
@@ -1112,7 +1112,7 @@ def wb_air_recover_controls(
     o1 = _eval_mlp(obs, net, tanh_last=False)
     o2 = _eval_mlp(obs_m, net, tanh_last=False)
     act18 = np.tanh(0.5 * (o1 + o2[_WB_ACT18_PERM] * _WB_ACT18_SIGN))
-    lim = min(1.48, float(recover_lim))
+    lim = min(1.22, float(recover_lim))
     meta = cfg.wb_air_recover_meta
     l_sc = np.asarray(meta.get("limbScale", _WB_DEFAULT_REC_LIMB_SCALE), dtype=np.float64)
     limb_delta = np.zeros(14, dtype=np.float64) if meta.get("freezeLimbs") else act18[4:] * l_sc

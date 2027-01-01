@@ -72,9 +72,12 @@ class FlightStateEstimator:
         pico_imu_mount_rot: np.ndarray | None = None,
         flow_axis_sign: tuple[float, float] = (1.0, 1.0),
         flow_swap_xy: bool = False,
+        flow_max_weight: float = 0.65,
+        flow_gyro_gate_rad_s: float = 0.0,
         mahony_kp: float = 0.25,
         mahony_kp_ground: float = 1.6,
         mahony_ki: float = 0.05,
+        use_baro: bool = True,
     ):
         # Default mapping from MicoAir405v2 FLU telemetry frame to robot trunk FLU frame.
         self.pico_imu_rot = (
@@ -84,9 +87,12 @@ class FlightStateEstimator:
         )
         self.flow_axis_sign = flow_axis_sign
         self.flow_swap_xy = flow_swap_xy
+        self.flow_max_weight = float(clip(flow_max_weight, 0.0, 0.95))
+        self.flow_gyro_gate_rad_s = max(0.0, float(flow_gyro_gate_rad_s))
         self.mahony_kp = mahony_kp
         self.mahony_kp_ground = mahony_kp_ground
         self.mahony_ki = mahony_ki
+        self.use_baro = bool(use_baro)
         self.reset()
 
     def reset(self, z0: float = TRUNK_TO_FOOT_Z_M) -> None:
@@ -118,6 +124,22 @@ class FlightStateEstimator:
     def reset_xy_anchor(self) -> None:
         self.pos[0] = 0.0
         self.pos[1] = 0.0
+
+    def reset_ground_origin(self) -> None:
+        """Re-zero ground reference (terrain_z=0, pos[2]=agl_z, xy=0, vel=0) before arming/launch.
+
+        Prevents carrying the robot between desk and bed/floor from leaving a huge negative
+        terrain_z / pos[2] offset that would make tethered ceiling control overshoot wildly.
+        """
+        self.terrain_z = 0.0
+        self.pos[0] = 0.0
+        self.pos[1] = 0.0
+        self.pos[2] = max(0.02, float(self.agl_z))
+        self.vel[:] = 0.0
+        self._az_bias = 0.0
+        self._baro_bias = None
+        self._step_streak = 0
+        self._P_z = np.diag([0.02, 0.10]).astype(np.float64)
 
     def update(
         self,
@@ -228,8 +250,15 @@ class FlightStateEstimator:
             self.vel[2] = clip(vz_pred, -15.0, 15.0)
         self._P_z = F @ self._P_z @ F.T + Q
 
-        # 3a. SPL06-001 barometer absolute altitude anchor (immune to tables/boxes/drop-offs below!)
-        self._baro_ok = bool(pico is not None and pico.baro_ok)
+        # 3a. SPL06-001 barometer absolute altitude anchor (disabled in indoor ToF hover mode because
+        # enclosed-room / 7-inch propwash static pressure drops cause >1 m phantom baro jumps!)
+        self._baro_ok = bool(self.use_baro and pico is not None and pico.baro_ok)
+        if not self.use_baro:
+            if self.terrain_z != 0.0:
+                self.pos[2] = max(0.02, float(self.pos[2]) - self.terrain_z)
+                self.terrain_z = 0.0
+            self._baro_bias = None
+            self._step_streak = 0
         if self._baro_ok and pico is not None:
             self._baro_alt_m = float(pico.baro_alt_m)
             if self._baro_bias is None:
@@ -370,7 +399,11 @@ class FlightStateEstimator:
             cy, sy = math.cos(yaw), math.sin(yaw)
             vx_w_meas = cy * vx_body_meas - sy * vy_body_meas
             vy_w_meas = sy * vx_body_meas + cy * vy_body_meas
-            q_weight = clip((pico.flow_quality - 30.0) / 140.0, 0.15, 0.65)
+            q_lo = min(0.15, self.flow_max_weight)
+            q_weight = clip((pico.flow_quality - 30.0) / 140.0, q_lo, self.flow_max_weight)
+            if self.flow_gyro_gate_rad_s > 0.0:
+                wxy = math.hypot(wx, wy)
+                q_weight *= math.exp(-((wxy / self.flow_gyro_gate_rad_s) ** 2))
             self.vel[0] += q_weight * (vx_w_meas - float(self.vel[0]))
             self.vel[1] += q_weight * (vy_w_meas - float(self.vel[1]))
         else:

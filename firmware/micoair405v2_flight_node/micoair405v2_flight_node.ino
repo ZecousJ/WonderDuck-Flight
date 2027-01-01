@@ -148,12 +148,17 @@ constexpr uint32_t kPinVbatAdc  = PC0;  // ADC1_IN10
 #ifndef WD_BENCH_ONLY_NO_RC
 #define WD_BENCH_ONLY_NO_RC 0
 #endif
+#ifndef WD_ALLOW_FLIGHT_NO_RC
+#define WD_ALLOW_FLIGHT_NO_RC 0
+#endif
 constexpr bool kBenchOnlyNoRc = (WD_BENCH_ONLY_NO_RC != 0);
-constexpr bool kEnableCrsfKill = !kBenchOnlyNoRc;
+constexpr bool kEnableCrsfKill = !kBenchOnlyNoRc && (WD_ALLOW_FLIGHT_NO_RC == 0);
 
-// Physical mirror signs for left (ID 21) / right (ID 22) tilt servos (verify during bench-check).
-constexpr int8_t kTiltSignL = 1;
-constexpr int8_t kTiltSignR = -1;
+// Physical mirror signs for left (ID 21) / right (ID 22) tilt servos.
+// Bench-verified on Twin-7 PETG v3 (2027-01-01): +30 deg MUST tilt BOTH props FORWARD (+X, toward beak).
+// With (+1, -1), +30 deg tilted both pods backward (-X), causing positive-feedback forward flip.
+constexpr int8_t kTiltSignL = -1;
+constexpr int8_t kTiltSignR = 1;
 
 // VBAT divider from MicoAir405v2 hwdef.dat: HAL_BATT_VOLT_SCALE = 21.2, 12-bit ADC, 3.30 V ref.
 constexpr float kVbatMvPerLsb = (3300.0f * 21.2f) / 4095.0f;
@@ -209,6 +214,13 @@ bool g_servoTorqueRequested = false;
 bool g_pollRightNext = false;
 int16_t g_lastSentTiltL = wd::kServoAngleUnknown;
 int16_t g_lastSentTiltR = wd::kServoAngleUnknown;
+// Soft-homing ramp on torque-on: smoothly glides from drooping angle to target at 120 deg/s
+// (finishes within the 2.0 s ARMING window; zero added latency once homed in flight!).
+constexpr int32_t kSoftHomeRateDdegPerS = 1200;  // 120.0 deg/s
+bool g_softHoming = false;
+int16_t g_softHomeL = 0;
+int16_t g_softHomeR = 0;
+uint32_t g_softHomeLastMs = 0;
 wd::VoltageFilter g_vbat;
 
 // Disarmed props-off motor direction bump test (hard-capped <=15% throttle & <=2.0s auto-cutoff)
@@ -664,6 +676,7 @@ void servoStep(uint32_t now_ms, bool interlock_closed, int16_t cmd_l_ddeg, int16
   if (want_enable != g_servoTorqueRequested) g_servoPollMs = now_ms;
 
   if (!want_enable) {
+    g_softHoming = false;
     if (g_servoTorqueRequested) {
       hxSyncWriteTorque(false);
       g_servoTorqueRequested = false;
@@ -672,16 +685,64 @@ void servoStep(uint32_t now_ms, bool interlock_closed, int16_t cmd_l_ddeg, int16
       g_servoWriteMs = now_ms;
     }
   } else {
-    const int32_t dl = abs(static_cast<int32_t>(cmd_l_ddeg) - static_cast<int32_t>(g_lastSentTiltL));
-    const int32_t dr = abs(static_cast<int32_t>(cmd_r_ddeg) - static_cast<int32_t>(g_lastSentTiltR));
-    const bool changed = (g_lastSentTiltL == wd::kServoAngleUnknown) || (dl >= 1) || (dr >= 1);
+    // Rising edge of torque-on: start soft-homing from each servo's actual present angle
+    // so drooping pods glide smoothly at 120 deg/s instead of snapping violently to 0 deg.
+    if (!g_servoTorqueRequested) {
+      g_softHomeL = (g_snap.servo_l_ok && g_snap.servo_l_ddeg != wd::kServoAngleUnknown)
+                        ? g_snap.servo_l_ddeg
+                        : cmd_l_ddeg;
+      g_softHomeR = (g_snap.servo_r_ok && g_snap.servo_r_ddeg != wd::kServoAngleUnknown)
+                        ? g_snap.servo_r_ddeg
+                        : cmd_r_ddeg;
+      g_softHoming = (g_softHomeL != cmd_l_ddeg) || (g_softHomeR != cmd_r_ddeg);
+      g_softHomeLastMs = now_ms;
+    }
+
+    int16_t out_l_ddeg = cmd_l_ddeg;
+    int16_t out_r_ddeg = cmd_r_ddeg;
     const uint32_t since_write = now_ms - g_servoWriteMs;
+    if (g_softHoming) {
+      if (!g_servoTorqueRequested) {
+        // First torque-on frame: command exact present angle (zero jerk), then enable torque.
+        out_l_ddeg = g_softHomeL;
+        out_r_ddeg = g_softHomeR;
+      } else if (since_write >= 10u) {
+        uint32_t dt_ms = now_ms - g_softHomeLastMs;
+        if (dt_ms > 50u) dt_ms = 50u;
+        int32_t step = static_cast<int32_t>((dt_ms * static_cast<uint32_t>(kSoftHomeRateDdegPerS) + 500u) / 1000u);
+        if (step < 1) step = 1;
+        g_softHomeLastMs = now_ms;
+
+        int32_t err_l = static_cast<int32_t>(cmd_l_ddeg) - static_cast<int32_t>(g_softHomeL);
+        if (err_l > step) g_softHomeL = static_cast<int16_t>(g_softHomeL + step);
+        else if (err_l < -step) g_softHomeL = static_cast<int16_t>(g_softHomeL - step);
+        else g_softHomeL = cmd_l_ddeg;
+
+        int32_t err_r = static_cast<int32_t>(cmd_r_ddeg) - static_cast<int32_t>(g_softHomeR);
+        if (err_r > step) g_softHomeR = static_cast<int16_t>(g_softHomeR + step);
+        else if (err_r < -step) g_softHomeR = static_cast<int16_t>(g_softHomeR - step);
+        else g_softHomeR = cmd_r_ddeg;
+
+        out_l_ddeg = g_softHomeL;
+        out_r_ddeg = g_softHomeR;
+        if (g_softHomeL == cmd_l_ddeg && g_softHomeR == cmd_r_ddeg) {
+          g_softHoming = false;
+        }
+      } else {
+        out_l_ddeg = g_softHomeL;
+        out_r_ddeg = g_softHomeR;
+      }
+    }
+
+    const int32_t dl = abs(static_cast<int32_t>(out_l_ddeg) - static_cast<int32_t>(g_lastSentTiltL));
+    const int32_t dr = abs(static_cast<int32_t>(out_r_ddeg) - static_cast<int32_t>(g_lastSentTiltR));
+    const bool changed = (g_lastSentTiltL == wd::kServoAngleUnknown) || (dl >= 1) || (dr >= 1);
     if ((changed && since_write >= 10u) || since_write >= 20u || !g_servoTorqueRequested) {
       g_servoWriteMs = now_ms;
-      hxSyncWriteGoalDecideg(static_cast<int16_t>(kTiltSignL * cmd_l_ddeg),
-                             static_cast<int16_t>(kTiltSignR * cmd_r_ddeg));
-      g_lastSentTiltL = cmd_l_ddeg;
-      g_lastSentTiltR = cmd_r_ddeg;
+      hxSyncWriteGoalDecideg(static_cast<int16_t>(kTiltSignL * out_l_ddeg),
+                             static_cast<int16_t>(kTiltSignR * out_r_ddeg));
+      g_lastSentTiltL = out_l_ddeg;
+      g_lastSentTiltR = out_r_ddeg;
       if (!g_servoTorqueRequested) {
         hxSyncWriteTorque(true);
         g_servoTorqueRequested = true;

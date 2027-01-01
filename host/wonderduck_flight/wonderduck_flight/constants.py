@@ -29,7 +29,7 @@ TWIN7_NOMINAL_BENCH_VBAT_V: float = 23.56     # Datasheet 6S bench reference (71
 TWIN7_PEAK_CURRENT_PER_MOTOR_A: float = 30.36 # Bench 100% current per motor (60.72 A dual total)
 TWIN7_COM_OFFSET_M: tuple[float, float, float] = (-0.050517470602426734, -5.156476273635862e-05, 0.0444578465751941)
 TILT_LIMIT_FLIGHT_RAD: float = 1.22
-TILT_LIMIT_RECOVER_RAD: float = 1.48  # ~84.8 deg (hardware +/-90 deg)
+TILT_LIMIT_RECOVER_RAD: float = 1.22  # ~69.9 deg (15 deg margin inside ~85 deg real-hardware bracket collision)
 FULL_VBAT_V: float = 25.2             # 6S full charge (4.20 V/cell, reference for 2.30 kgf * 90% = 20.30 N)
 NOMINAL_VBAT_V: float = 22.2          # 6S nominal under load (3.70 V/cell)
 LOW_VBAT_V: float = 21.4              # 3.57 V/cell -> warn / finish maneuver

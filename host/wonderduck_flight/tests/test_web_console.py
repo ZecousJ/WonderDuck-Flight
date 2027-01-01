@@ -548,8 +548,8 @@ def test_reaudit_duplicate_arm_countdown_gate_and_autotrim_lock(tmp_path: Path, 
         assert code_c == 200 and abs(res_c["max_throttle"] - 0.90) < 1e-6
         assert abs(rt.max_throttle - 0.90) < 1e-6
 
-        # 21.8 V passes the voltage check, but an 80% cap on T7 v3 (TWR ~1.01) cannot sustain the required reserve.
-        assert rt.update_config({"max_throttle": 0.80})[0] == 200
+        # 21.8 V passes the voltage check, but a 70% cap on the 2.15 kg T7 v3 (TWR < 1.05) cannot sustain the required reserve.
+        assert rt.update_config({"max_throttle": 0.70})[0] == 200
         code, result = rt.arm_request("c1")
         assert code == 409 and "推重比" in result["error"]
         assert rt.update_config({"max_throttle": 0.95})[0] == 200
@@ -676,6 +676,7 @@ def test_reaudit_web_servo_write_only_and_silent_bus_fault_uncancellable(tmp_pat
             rt.estimator.grounded_est = False
             mock.tof_mm = 450
             rt.servos = _PartialFaultBus()  # type: ignore[assignment]
+            rt._leg_mode = "policy"
             # Even while pilot holds up=1.0 continuously, fault AutoLand MUST engage and CANNOT be cancelled!
             for _ in range(10):
                 t_sim[0] += 0.02
@@ -1019,10 +1020,10 @@ def test_bench_servo_neutral_calibration_and_reset(console, tmp_path):
     assert snap["bench"]["tilt_l_deg"] == 0.0 and snap["bench"]["tilt_r_deg"] == 0.0
     assert abs(snap["fc"]["tilt_l_deg"]) <= 0.1 and abs(snap["fc"]["tilt_r_deg"]) <= 0.1
 
-    # Can now move full -90 deg on left and +90 deg on right freely (matches F405 FLIGHT limit)!
-    assert rt.set_bench_control({"client_id": "pilot", "tilt_l_deg": -90.0, "tilt_r_deg": 90.0})[0] == 200
+    # Can now move full -70 deg on left and +70 deg on right freely (matches hardware-safe +/-70 deg limit)!
+    assert rt.set_bench_control({"client_id": "pilot", "tilt_l_deg": -70.0, "tilt_r_deg": 70.0})[0] == 200
     ticks(30)
-    assert mock.tilt_l_ddeg == -900 and mock.tilt_r_ddeg == 900
+    assert mock.tilt_l_ddeg == -700 and mock.tilt_r_ddeg == 700
 
     # Sweep passes cleanly
     assert rt.set_bench_control({"client_id": "pilot", "start_sweep": True})[0] == 200
@@ -1060,3 +1061,79 @@ def test_bench_props_off_motor_direction_bump_safety(console):
     assert mock.last_motor_bump == ("L", 10, 1000)
     assert rt.estop()[0] == 200
     assert rt.motor_test_action({"client_id": "pilot", "action": "bump", "side": "L", "pct": 8, "duration_ms": 1000, "props_removed": True})[0] == 409
+
+
+def test_hover_only_smooth_air_transition_and_flow_calibration(tmp_path: Path) -> None:
+    """Verify hover_only eliminates takeoff->air RL jump and estimator handles T7 MTF-02P swap/gate."""
+    import numpy as np
+    from wonderduck_flight.constants import HOME_POSE_14
+    from wonderduck_flight.controller import WonderDuckFlightController
+    from wonderduck_flight.estimator import FlightStateEstimator
+    from wonderduck_flight.flight_feedback import FlightState
+    from wonderduck_flight.hw_wonderduck import FlightCommandInput
+    from wonderduck_flight.pico_i2c import PicoFault, PicoTelemetry
+
+    # 1. Pure rotation on FRD-90CW MTF-02P (raw_fx=-wx/1.55, raw_fy=+wy/1.55) cancels cleanly to ~0 m/s
+    est = FlightStateEstimator(
+        flow_axis_sign=(-1.55, -1.55),
+        flow_swap_xy=True,
+        flow_max_weight=0.22,
+        flow_gyro_gate_rad_s=1.8,
+        use_baro=False,
+    )
+    est.reset(z0=0.30)
+    for k in range(10):
+        wx, wy = 0.8, -0.5
+        tlm = PicoTelemetry(
+            version=3, seq=k, mode=PicoMode.FLIGHT, phase=PicoPhase.ACTIVE, fault=PicoFault.OK,
+            imu_ok=True, tof_valid=True, flow_valid=True, baro_ok=False,
+            servo_l_ok=True, servo_r_ok=True, interlock_closed=True,
+            vbat_low=False, vbat_crit=False, vbat_v=23.8, tof_m=0.30,
+            flow_vx_cms_at_1m=(-wx / 1.55) * 100.0, flow_vy_cms_at_1m=(wy / 1.55) * 100.0,
+            flow_quality=90, baro_alt_m=0.0,
+            accel_mps2=(0.0, 0.0, 9.81), gyro_rad_s=(wx, wy, 0.0),
+            tilt_l_rad=0.0, tilt_r_rad=0.0, rx_time_s=1.0 + 0.02 * k,
+        )
+        st = est.update(tlm, None, (0.0, 0.0), np.array([10.5, 10.5]), dt=0.02)
+    assert math.hypot(float(st.vel_world[0]), float(st.vel_world[1])) < 0.20
+
+    # 2. hover_only transition from takeoff -> air has zero wholeBodyAirActor step jump
+    ctrl = WonderDuckFlightController(
+        assets_dir=ASSETS_DIR,
+        load_ground_onnx=False,
+        hover_only=True,
+        tethered_max_z_m=0.30,
+        indoor_safe_mode=True,
+        indoor_tilt_cutoff_deg=35.0,
+    )
+    st_to = FlightState(
+        pos=np.array([0.0, 0.0, 0.26]),
+        quat=np.array([1.0, 0.0, 0.0, 0.0]),
+        vel_world=np.array([0.0, 0.0, 0.10]),
+        omega_body=np.array([0.0, 0.0, 0.0]),
+        tilt_pos=np.array([0.10, -0.05]),
+        tilt_vel=np.zeros(2),
+        act=np.array([10.5, 10.5]),
+        foot_clearance=0.15,
+    )
+    ctrl.phase = "takeoff"
+    ctrl.takeoff_started_at = ctrl.sim_time
+    ctrl.lift_seen = True
+    ctrl.takeoff_z = 0.30
+    ctrl.z = 0.30
+    out_to = ctrl.step(st_to, HOME_POSE_14.copy(), np.zeros(14), FlightCommandInput(up=1.0), vbat_v=23.8, grounded_hint=False)
+    st_air = FlightState(
+        pos=np.array([0.0, 0.0, 0.29]),
+        quat=np.array([1.0, 0.0, 0.0, 0.0]),
+        vel_world=np.array([0.0, 0.0, 0.10]),
+        omega_body=np.array([0.0, 0.0, 0.0]),
+        tilt_pos=np.array([0.10, -0.05]),
+        tilt_vel=np.zeros(2),
+        act=np.array([10.5, 10.5]),
+        foot_clearance=0.18,
+    )
+    out_air = ctrl.step(st_air, HOME_POSE_14.copy(), np.zeros(14), FlightCommandInput(up=1.0), vbat_v=23.8, grounded_hint=False)
+    assert out_to.phase == "takeoff" and out_air.phase == "air"
+    assert abs(float(out_air.tilt_rad[0]) - float(out_to.tilt_rad[0])) < math.radians(2.0)
+    assert abs(float(out_air.tilt_rad[1]) - float(out_to.tilt_rad[1])) < math.radians(2.0)
+    assert abs(float(out_air.edf_forces_n[0] - out_air.edf_forces_n[1])) < 0.5

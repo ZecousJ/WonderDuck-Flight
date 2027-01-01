@@ -192,33 +192,41 @@
     const pitchPx = Math.max(-55, Math.min(55, pitch * 2.2));
     $('horizonPitchRoll').setAttribute('transform', `translate(120,${80 + pitchPx}) rotate(${-roll})`);
 
+    // Body 2S battery pill (always updated even if flight kit is off)
+    const bv = (s.body_vbat_v !== null && s.body_vbat_v !== undefined) ? Number(s.body_vbat_v) : null;
+    const bodyTxt = bv !== null ? `${bv.toFixed(1)} V` : '-- V';
+    const bodyStatus = bv === null ? '' : (bv < 6.8 ? ' (低压!)' : (bv < 7.2 ? ' (偏低)' : ''));
+    if ($('pillBodyVbat')) $('pillBodyVbat').textContent = `本体 ${bodyTxt}${bodyStatus}`;
+    if ($('pillFlightVbat')) $('pillFlightVbat').textContent = fc && Number(fc.vbat_v || 0) >= 6 ? `飞行 ${Number(fc.vbat_v).toFixed(2)} V` : '飞行 -- V';
+
     if (fc) {
       $('fcSeqBadge').textContent = `SEQ ${fc.seq}`;
       const [ax, ay, az] = fc.accel || [0, 0, 0];
       $('valAccel').textContent = `Accel: (${ax >= 0 ? '+' : ''}${ax.toFixed(2)}, ${ay >= 0 ? '+' : ''}${ay.toFixed(2)}, ${az >= 0 ? '+' : ''}${az.toFixed(2)}) m/s²`;
 
-      // VBAT
+      // VBAT (6S Flight Kit + 2S Robot Body)
       const vb = Number(fc.vbat_v || 0);
-      $('valVbat').textContent = `${vb.toFixed(2)} V`;
+      $('valVbat').textContent = `${vb.toFixed(2)} V / ${bodyTxt}`;
       const vbPct = Math.max(0, Math.min(100, ((vb - 19.2) / (25.2 - 19.2)) * 100));
       const barV = $('barVbat');
       barV.style.width = `${vbPct.toFixed(0)}%`;
+      const bodySub = bv !== null ? ` · 本体 2S ${bv.toFixed(1)}V (${(bv / 2).toFixed(2)}V/片${bodyStatus})` : ' · 本体 2S --';
       if (vb < 12.0) {
         setDot($('dotVbat'), '');
         barV.className = 'bar-fill';
-        $('subVbat').textContent = '仅 USB 供电（未接 6S 电池）';
+        $('subVbat').textContent = `仅 USB 供电${bodySub}`;
       } else if (fc.vbat_crit) {
         setDot($('dotVbat'), 'err');
         barV.className = 'bar-fill bar-err';
-        $('subVbat').textContent = '严重低压！禁止起飞';
+        $('subVbat').textContent = `6S 严重低压！禁止起飞${bodySub}`;
       } else if (fc.vbat_low) {
         setDot($('dotVbat'), 'warn');
         barV.className = 'bar-fill bar-orange';
-        $('subVbat').textContent = '电量偏低，建议尽快降落';
+        $('subVbat').textContent = `6S 偏低，建议尽快降落${bodySub}`;
       } else {
-        setDot($('dotVbat'), 'ok');
+        setDot($('dotVbat'), bv !== null && bv < 7.2 ? 'warn' : 'ok');
         barV.className = 'bar-fill bar-green';
-        $('subVbat').textContent = `6S 正常 (${(vb / 6).toFixed(2)} V/片)`;
+        $('subVbat').textContent = `6S ${(vb / 6).toFixed(2)}V/片${bodySub}`;
       }
 
       // ToF + absolute altitude vs surface-relative AGL clearance + SPL06 baro
@@ -389,9 +397,15 @@
     }
     $('btnFlightArm').disabled = localEstopUnconfirmed || estopPending || !streamLive() || lockMode || !pre.can_arm_flight;
     $('btnFlightDisarm').disabled = !isPilot() || !onGround || s.safety.fc_handoff;
-    $('btnHoldUp').disabled = !manual || (onGround && !pre.can_launch);
+    const needIdle = Boolean(s.require_idle_spin) && !Boolean(s.idle_spin);
+    const btnIdle = $('btnIdleSpin');
+    if (btnIdle) {
+      btnIdle.textContent = s.idle_spin ? '退出怠速 (停桨 ✕)' : '进入怠速 18% (✕)';
+      btnIdle.disabled = !manual || !onGround || (!s.idle_spin && !pre.can_launch);
+    }
+    $('btnHoldUp').disabled = !manual || (onGround && (!pre.can_launch || needIdle));
     $('btnHoldDown').disabled = !manual || onGround;
-    $('btnQuickTakeoff').disabled = !manual || !onGround || !pre.can_launch;
+    $('btnQuickTakeoff').disabled = !manual || !onGround || !pre.can_launch || needIdle;
     $('btnAutoLand').disabled = !isFlightPilot || onGround;
     $('sldMaxZ').disabled = !streamLive() || (s.arm_requested && !isPilot());
     document.querySelectorAll('[data-xy]').forEach((btn) => { btn.disabled = !manual || onGround; });
@@ -719,6 +733,7 @@
   // ---------- Flight Controls ----------
   $('btnFlightArm').addEventListener('click', () => apiPost('/api/arm'));
   $('btnFlightDisarm').addEventListener('click', disarm);
+  if ($('btnIdleSpin')) $('btnIdleSpin').addEventListener('click', () => apiPost('/api/idle-spin'));
   $('btnQuickTakeoff').addEventListener('click', () => apiPost('/api/takeoff', controlStamp()));
   $('btnAutoLand').addEventListener('click', () => {
     stopFlightHold();

@@ -19,6 +19,8 @@
         <span class="pill" id="pillLink">连接中...</span>
         <span class="pill hw-tabular-nums" id="pillHz">-- Hz</span>
         <span class="pill" id="pillBus">USB-C</span>
+        <span class="pill hw-tabular-nums" id="pillBodyVbat">本体 -- V</span>
+        <span class="pill hw-tabular-nums" id="pillFlightVbat">飞行 -- V</span>
       </div>
     </div>
 
@@ -87,7 +89,7 @@
       <div class="metric-grid">
         <div class="metric-card">
           <div class="metric-top">
-            <span class="metric-label">6S 电池电压</span>
+            <span class="metric-label">双电池电压（6S 飞行 / 2S 本体）</span>
             <span class="dot" id="dotVbat"></span>
           </div>
           <div class="metric-value hw-tabular-nums" id="valVbat">-- V</div>
@@ -232,19 +234,19 @@
 
         <div class="subcard">
           <div class="subcard-head">
-            <h3>倾转舵机测试 (±90° 全行程)</h3>
+            <h3>倾转舵机测试 (±70° 安全限位)</h3>
             <label class="checkbox-label">
               <input type="checkbox" id="chkSyncTilt" checked /> 左右联动
             </label>
           </div>
           <div class="slider-row">
             <label for="sldTiltL">左舵机 L (ID 21)</label>
-            <input type="range" id="sldTiltL" min="-90" max="90" step="0.1" value="0" />
+            <input type="range" id="sldTiltL" min="-70" max="70" step="0.1" value="0" />
             <span class="hw-tabular-nums slider-val" id="lblTiltL">+0.0°</span>
           </div>
           <div class="slider-row">
             <label for="sldTiltR">右舵机 R (ID 22)</label>
-            <input type="range" id="sldTiltR" min="-90" max="90" step="0.1" value="0" />
+            <input type="range" id="sldTiltR" min="-70" max="70" step="0.1" value="0" />
             <span class="hw-tabular-nums slider-val" id="lblTiltR">+0.0°</span>
           </div>
           <div class="preset-row">
@@ -361,6 +363,7 @@
             </button>
           </div>
           <div class="action-row compact">
+            <button class="btn btn-primary" id="btnIdleSpin">进入怠速 18% (✕)</button>
             <button class="btn btn-outline-accent" id="btnQuickTakeoff">一键起飞至限高</button>
             <button class="btn btn-secondary" id="btnAutoLand">一键平稳降落 (L)</button>
           </div>
@@ -437,6 +440,6 @@
     </section>
   </main>
 
-  <script src="/app.js?v=20261231c"></script>
+  <script src="/app.js?v=20270101b"></script>
 </body>
 </html>

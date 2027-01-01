@@ -13,7 +13,7 @@ Ports the full arbitration stack from `flight-pack.js` + `policy-control.js`:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import math
 from pathlib import Path
@@ -138,6 +138,9 @@ class WonderDuckFlightController:
         peak_thrust_n: float | None = None,
         robot_mass_kg: float | None = None,
         enable_flips: bool = True,
+        enable_spacewalk: bool = True,
+        enable_getup: bool = True,
+        hover_only: bool = False,
         tethered_max_z_m: float | None = None,
         enable_auto_trim: bool = True,
         initial_auto_trim: AutoTrimState | None = None,
@@ -185,7 +188,10 @@ class WonderDuckFlightController:
         self.weight = self.mass * GRAVITY
         self.max_accel = (2.0 * self.peak_thrust) / self.mass
         self.upward_reserve = self.max_accel - GRAVITY
-        self.enable_flips = enable_flips
+        self.hover_only = bool(hover_only)
+        self.enable_flips = bool(enable_flips) and not self.hover_only
+        self.enable_spacewalk = bool(enable_spacewalk) and not self.hover_only
+        self.enable_getup = bool(enable_getup) and not self.hover_only
         self.tethered_max_z_m = tethered_max_z_m
         self.enable_auto_trim = bool(enable_auto_trim)
         self.auto_trim = initial_auto_trim if initial_auto_trim is not None else AutoTrimState()
@@ -242,12 +248,14 @@ class WonderDuckFlightController:
             "walk": "ground.onnx",
             "stand": "stand-loaded.onnx",
             "heading_stand": "heading-stand.onnx",
-            "glide_stand": self.cfg.glide_stand_policy or "glide-stand.onnx",
             "touchdown_stand": self.cfg.touchdown_stand_policy or "touchdown-stand.onnx",
-            "getup_stand": self.cfg.getup_stand_policy or "post-rise.onnx",
-            "spacewalk": "spacewalk.onnx",
-            "recover": "recover.onnx",
         }
+        if self.enable_spacewalk:
+            mapping["glide_stand"] = self.cfg.glide_stand_policy or "glide-stand.onnx"
+            mapping["spacewalk"] = "spacewalk.onnx"
+        if self.enable_getup:
+            mapping["getup_stand"] = self.cfg.getup_stand_policy or "post-rise.onnx"
+            mapping["recover"] = "recover.onnx"
         widths = {"walk": 1037, "stand": 1037, "heading_stand": 63, "glide_stand": 70,
                   "touchdown_stand": 70, "getup_stand": 70, "spacewalk": 68, "recover": 1241}
         for key, fname in mapping.items():
@@ -341,6 +349,7 @@ class WonderDuckFlightController:
         self.last_takeoff_rejected_reason = ""
 
         self.air_int = np.zeros(14, dtype=np.float64)
+        self.tilt_obs = np.zeros(2, dtype=np.float64)
         self.wb_prev_flight_18 = np.zeros(18, dtype=np.float64)
         self.wb_prev_rec_18 = np.zeros(18, dtype=np.float64)
         self.wb_limb_delta_14 = np.zeros(14, dtype=np.float64)
@@ -379,7 +388,7 @@ class WonderDuckFlightController:
         if self.phase != "ground":
             return False
         flip = cmd.req_flip and self.enable_flips and not self.indoor_safe_mode and self.tethered_max_z_m is None
-        walking = self.spacewalk != cmd.req_toggle_spacewalk
+        walking = self.enable_spacewalk and (self.spacewalk != cmd.req_toggle_spacewalk)
         return cmd.up > 0.04 or flip or (
             walking and (self.sw_active or any((cmd.vx_twist, cmd.vy_twist, cmd.strafe, cmd.wz_twist)))
         )
@@ -455,6 +464,7 @@ class WonderDuckFlightController:
         self.hop_save_ticks = 0
         self.hop_save_active = False
         self.air_int.fill(0.0)
+        self.tilt_obs.fill(0.0)
         self.stand_catch = False
         self.stand_catch_ticks = 0
         self.ground_heading = None
@@ -741,7 +751,7 @@ class WonderDuckFlightController:
         sess = self.sessions.get("spacewalk")
         r = st.rotmat
         up_z = float(r[8])
-        if not self.spacewalk or self.phase != "ground" or sess is None:
+        if not self.enable_spacewalk or not self.spacewalk or self.phase != "ground" or sess is None:
             self.sw_active = False
             self.sw_stop_ticks = 0
             return None
@@ -997,9 +1007,9 @@ class WonderDuckFlightController:
                 edf_active=False,
             )
 
-        begin_getup = cmd.getup_held and not self.getup_held and upright < .65
-        self.getup_held = cmd.getup_held
-        if edf_armed or not cmd.getup_held or st.foot_z is None:
+        begin_getup = self.enable_getup and cmd.getup_held and not self.getup_held and upright < .65
+        self.getup_held = bool(self.enable_getup and cmd.getup_held)
+        if not self.enable_getup or edf_armed or not cmd.getup_held or st.foot_z is None:
             self.getup_frames = None
 
         # 0.5 Disarmed / pre-ACTIVE EDF interlock: never latch takeoff, flip, spacewalk, or air-recover
@@ -1091,7 +1101,7 @@ class WonderDuckFlightController:
             )
 
         # Edge-triggered user commands
-        if cmd.req_toggle_spacewalk:
+        if cmd.req_toggle_spacewalk and self.enable_spacewalk:
             prev_sw = self.spacewalk
             if self.sw_exit_pending:
                 self.sw_exit_pending = False
@@ -1642,13 +1652,29 @@ class WonderDuckFlightController:
                 self.wind_int.fill(0.0)
                 want_fast = manual_input or self.pending_auto_land or self.spin_queued
                 min_clr_exit = 0.06 if self.pending_auto_land else 0.14
-                calm_now = (self.hop_save_ticks == 0) and (
+                calm_fast = (self.hop_save_ticks == 0) and (
                     (upright > 0.94 and wxy_now < 1.7 and wz_now < 2.5 and vz > -0.95 and clr_now > min_clr_exit)
                     if want_fast
                     else (upright > 0.95 and wxy_now < 1.4 and wz_now < 2.2 and abs(vz) < 0.95 and vxy_now < 1.6 and clr_now > 0.14)
                 )
-                self.air_recover_calm = self.air_recover_calm + 1 if calm_now else 0
-                if self.air_recover_calm >= (3 if want_fast else 5):
+                # Shifted-CoM / IMU-bias static hover equilibrium can sit at 18..26 deg (upright 0.89..0.94)
+                # with near-zero angular & linear rates; allow a clean settled exit so air_recover never deadlocks!
+                calm_eq = (
+                    (self.hop_save_ticks == 0)
+                    and upright > 0.88
+                    and wxy_now < 0.85
+                    and wz_now < 1.2
+                    and abs(vz) < 0.70
+                    and vxy_now < 0.85
+                    and clr_now > min_clr_exit
+                )
+                if calm_fast:
+                    self.air_recover_calm += 3 if want_fast else 2
+                elif calm_eq:
+                    self.air_recover_calm += 1
+                else:
+                    self.air_recover_calm = 0
+                if self.air_recover_calm >= (6 if want_fast else 10):
                     self.air_recover = False
                     self.air_recover_calm = 0
                     self.braking = False
@@ -1785,7 +1811,13 @@ class WonderDuckFlightController:
         land_taper = clip((clr_now - 0.26) / 0.54, 0.0, 1.0) if (cmd.down > cmd.up + 0.04 and clr_now < 0.80) else 1.0
         raw_fwd = clip(cmd.vx_twist / 0.30, -1.0, 1.0)
         raw_side = clip(cmd.strafe, -1.0, 1.0)
-        allow_berserk = (self.tethered_max_z_m is None) and (not self.indoor_safe_mode) and (not self.vbat_forced_land)
+        allow_berserk = (
+            (not self.hover_only)
+            and (self.tethered_max_z_m is None)
+            and (not self.indoor_safe_mode)
+            and (not self.vbat_forced_land)
+        )
+        allow_boost = (not self.hover_only) and bool(cmd.boost)
         berserk_moving = allow_berserk and cmd.berserk and (abs(raw_fwd) > 0.04 or abs(raw_side) > 0.04)
         if not berserk_moving and not self.berserk_latched:
             self.sprint_plan = None
@@ -1832,15 +1864,15 @@ class WonderDuckFlightController:
                 joint_targets_14=air_joints, edf_active=True,
             )
         translating_now = (abs(raw_fwd) + abs(raw_side)) > 0.04
-        if self.phase == "air" and cmd.boost and translating_now:
+        if self.phase == "air" and allow_boost and translating_now:
             self.boost_braking = True
         elif translating_now or moving or abs(cmd.wz_twist) > .04 or (np.linalg.norm(st.vel_world) < .45 and upright > .94):
             self.boost_braking = False
         if self.phase == "air" and translating_now:
             self.air_move_brake = True
             self.air_move_brake_ticks = 0
-        fwd_max = 2.40 if cmd.boost else 1.00
-        side_max = 1.85 if cmd.boost else 0.80
+        fwd_max = 2.40 if allow_boost else 1.00
+        side_max = 1.85 if allow_boost else 0.80
         forward = raw_fwd * fwd_max * land_taper
         side = raw_side * side_max * land_taper
         vx_des = cy * forward - sy * side
@@ -1849,7 +1881,7 @@ class WonderDuckFlightController:
         self.vx_air_cmd += clip(vx_des - self.vx_air_cmd, -dv_max, dv_max)
         self.vy_air_cmd += clip(vy_des - self.vy_air_cmd, -dv_max, dv_max)
         prev_x, prev_y = self.x, self.y
-        xy_lead = 0.72 if cmd.boost else 0.55
+        xy_lead = 0.72 if allow_boost else 0.55
         if cmd.down > cmd.up + 0.04 and (clr_now < 0.32 or (clr_now < 0.65 and vxy_now > 0.75)):
             self.x += 0.28 * (float(st.pos[0]) - self.x)
             self.y += 0.28 * (float(st.pos[1]) - self.y)
@@ -1925,7 +1957,8 @@ class WonderDuckFlightController:
 
         motion_hist = None
         use_motion = (
-            self.cfg.motion_actor is not None
+            (not self.hover_only)
+            and self.cfg.motion_actor is not None
             and self.phase == "air" and not self.boost_braking
             and len(self._motion_frames) > 0
         )
@@ -1942,7 +1975,7 @@ class WonderDuckFlightController:
                 weight=self.weight, available=2.0 * self.peak_thrust,
                 prev_act_18=self.wb_prev_flight_18,
             )
-            if (self.phase == "air" and not self.boost_braking)
+            if (self.phase == "air" and not self.boost_braking and not self.hover_only)
             else None
         )
         if wb_air is not None:
@@ -1954,14 +1987,36 @@ class WonderDuckFlightController:
             wb_rotor_delta = None
             self.wb_limb_delta_14.fill(0.0)
 
+        # In pure hover-only hardware mode, replace 60-80 ms delayed positive tilt-readback feedback
+        # (-K_pt[tL,tR] = +0.378*pt_meas, -K_yt[tL,tR] = +0.634*yt_meas) with a zero-delay internal
+        # tilt observer lead compensator (mirroring SpoolObserver on roll) and avoid double-damping
+        # pitch rate on top of the F405 400 Hz inner loop (-42 ddeg/(rad/s)).
+        st_ctrl = (
+            replace(st, tilt_pos=self.cfg.ref[7:9].copy(), tilt_vel=np.zeros(2, dtype=np.float64))
+            if self.hover_only
+            else st
+        )
         cmds = flight_controls(
-            self.cfg, st, self.x, self.y, self.z, self.yaw, self.nominal_peak_thrust, flim,
+            self.cfg, st_ctrl, self.x, self.y, self.z, self.yaw, self.nominal_peak_thrust, flim,
             vx=vx_ref, vy=vy_ref, speed=speed, yaw_rate=1.50 * cmd.wz_twist, wind_int=self.wind_int,
             observer=self.observer, weight=self.weight, available=2.0 * self.peak_thrust,
             actor_override=self.cfg.boost_actor if self.boost_braking else (self.cfg.motion_actor if use_motion else None),
             motion_history=motion_hist,
             wb_rotor_delta=wb_rotor_delta,
         )
+        if self.hover_only:
+            _exr_h, _eyr_h, ezr_h = _axis_angle_error(st.quat, self.yaw)
+            pt_u = 0.5 * (float(cmds[2]) + float(cmds[3]))
+            yt_u = 0.5 * (float(cmds[2]) - float(cmds[3]))
+            pt_obs = 0.5 * (float(self.tilt_obs[0]) + float(self.tilt_obs[1]))
+            yt_obs = 0.5 * (float(self.tilt_obs[0]) - float(self.tilt_obs[1]))
+            pt_u = pt_u + 0.033 * float(st.omega_body[1]) - 0.25 * pt_obs
+            wz_err_h = float(st.omega_body[2]) - 1.50 * cmd.wz_twist
+            yt_u = yt_u + 0.10 * ezr_h + 0.035 * wz_err_h - 0.15 * yt_obs
+            cmds[2] = clip(pt_u + yt_u, -flim, flim)
+            cmds[3] = clip(pt_u - yt_u, -flim, flim)
+            alpha_t = 1.0 - math.exp(-CTRL_DT / 0.055)
+            self.tilt_obs += alpha_t * (cmds[2:4] - self.tilt_obs)
         cmds = self._apply_auto_trim(cmds, flim)
         # Hard tethered ceiling collective backstop: if a gust or estimator transient ever pushes
         # > 4 cm above tethered_max_z_m, keep full roll authority while capping collective below hover weight!
