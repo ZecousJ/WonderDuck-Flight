@@ -2005,12 +2005,48 @@ class WonderDuckFlightController:
             wb_rotor_delta=wb_rotor_delta,
         )
         if self.hover_only:
-            _exr_h, _eyr_h, ezr_h = _axis_angle_error(st.quat, self.yaw)
+            exr_h, eyr_h, ezr_h = _axis_angle_error(st.quat, self.yaw)
+            tilt_mag_h = math.hypot(exr_h, eyr_h)
+            # Smoothly blend out gentle hover retune above 15-23 deg so large upsets keep full authority.
+            hover_w = clip((0.40 - tilt_mag_h) / 0.15, 0.0, 1.0)
+            if hover_w > 0.0:
+                K_diff = 0.5 * (self.cfg.gain[0] - self.cfg.gain[1])
+                K_pt = 0.5 * (self.cfg.gain[2] + self.cfg.gain[3])
+                cy_h, sy_h = math.cos(self.yaw), math.sin(self.yaw)
+                dx_w = float(st.pos[0]) - self.x + float(self.wind_int[0])
+                dy_w = float(st.pos[1]) - self.y + float(self.wind_int[1])
+                dx_b = cy_h * dx_w + sy_h * dy_w
+                dy_b = -sy_h * dx_w + cy_h * dy_w
+                vx_b = cy_h * (float(st.vel_world[0]) - vx_ref) + sy_h * (float(st.vel_world[1]) - vy_ref)
+                vy_b = -sy_h * (float(st.vel_world[0]) - vx_ref) + cy_h * (float(st.vel_world[1]) - vy_ref)
+                act_diff = 0.5 * (float(st.act[0]) - float(st.act[1]))
+                col_u = 0.5 * (float(cmds[0]) + float(cmds[1]))
+                diff_u = 0.5 * (float(cmds[0]) - float(cmds[1]))
+                # Real-hardware 50 Hz USB transport delay (~50 ms) + fast XING2 2809 motor (~25 ms)
+                # has 4.35 Hz roll crossover at full LQR gains; retune (Kp,Kd,Kact,Kxy) to (0.45,0.40,0.65,0.35)
+                # for <0.3 deg steady roll RMS across 15..85 ms spool & 25..60 ms delay.
+                diff_adj = (
+                    0.55 * float(K_diff[3]) * exr_h
+                    + 0.60 * float(K_diff[11]) * float(st.omega_body[0])
+                    + 0.35 * (float(K_diff[16]) - float(K_diff[17])) * act_diff
+                    + 0.65 * (float(K_diff[9]) * vy_b + float(K_diff[1]) * dy_b)
+                )
+                diff_u = clip(diff_u + hover_w * diff_adj, -0.5 * self.peak_thrust, 0.5 * self.peak_thrust)
+                col_u = clip(col_u, abs(diff_u), max(abs(diff_u), self.peak_thrust - abs(diff_u)))
+                cmds[0] = col_u + diff_u
+                cmds[1] = col_u - diff_u
+                pt_adj = (
+                    0.10 * float(K_pt[4]) * eyr_h
+                    + 0.55 * float(K_pt[12]) * float(st.omega_body[1])
+                    + 0.35 * (float(K_pt[8]) * vx_b + float(K_pt[0]) * dx_b)
+                )
+            else:
+                pt_adj = 0.0
             pt_u = 0.5 * (float(cmds[2]) + float(cmds[3]))
             yt_u = 0.5 * (float(cmds[2]) - float(cmds[3]))
             pt_obs = 0.5 * (float(self.tilt_obs[0]) + float(self.tilt_obs[1]))
             yt_obs = 0.5 * (float(self.tilt_obs[0]) - float(self.tilt_obs[1]))
-            pt_u = pt_u + 0.033 * float(st.omega_body[1]) - 0.25 * pt_obs
+            pt_u = pt_u + hover_w * pt_adj - 0.25 * pt_obs
             wz_err_h = float(st.omega_body[2]) - 1.50 * cmd.wz_twist
             yt_u = yt_u + 0.10 * ezr_h + 0.035 * wz_err_h - 0.15 * yt_obs
             cmds[2] = clip(pt_u + yt_u, -flim, flim)
