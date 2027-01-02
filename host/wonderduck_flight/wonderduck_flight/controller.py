@@ -211,6 +211,8 @@ class WonderDuckFlightController:
             values = np.asarray((self.cfg.stand_spawn or {}).get(name), dtype=float)
             if values.shape != (14,) or not np.isfinite(values).all():
                 raise ValueError(f"无效的 standSpawn.{name}")
+        self.stand_spawn_joints_14 = np.asarray(self.cfg.stand_spawn["joints"], dtype=np.float64)
+        self.stand_spawn_prev_14 = np.asarray(self.cfg.stand_spawn["prev"], dtype=np.float64)
         self.sessions: dict[str, _OnnxRunner] = {}
         if load_ground_onnx:
             self._load_onnx_models()
@@ -280,6 +282,20 @@ class WonderDuckFlightController:
                 self.sessions[key] = session
             except Exception as exc:
                 raise RuntimeError(f"模型自检失败 {fname}: {exc}") from exc
+
+        # Optional pure-legs Sit-to-Stand policy (`sit-to-stand.onnx`, 4x48=192D proprioceptive history)
+        sit_path = self.assets_dir / "sit-to-stand.onnx"
+        if sit_path.exists():
+            try:
+                sit_sess = _OnnxRunner(sit_path)
+                if sit_sess.in_dim != 192:
+                    raise ValueError(f"期望 192D 输入，实际 {sit_sess.in_dim}")
+                sample = sit_sess.run(np.zeros(192))
+                if sample.shape != (14,) or not np.isfinite(sample).all():
+                    raise ValueError("输出维度错误或包含非有限值")
+                self.sessions["sit_to_stand"] = sit_sess
+            except Exception as exc:
+                raise RuntimeError(f"模型自检失败 sit-to-stand.onnx: {exc}") from exc
 
     def reset(self) -> None:
         self.vbat_landed_lock |= self.vbat_forced_land
@@ -357,6 +373,7 @@ class WonderDuckFlightController:
         self.air_int = np.zeros(14, dtype=np.float64)
         self.tilt_obs = np.zeros(2, dtype=np.float64)
         self.pt_obs = 0.0
+        self.pt_dc = 0.0
         self.pt_pipe = [0.0, 0.0, 0.0]
         self.xy_int_w = np.zeros(2, dtype=np.float64)
         self.wb_prev_flight_18 = np.zeros(18, dtype=np.float64)
@@ -378,6 +395,12 @@ class WonderDuckFlightController:
         self._history_session: _OnnxRunner | None = None
         self._ground_frames: np.ndarray | None = None
         self._motion_frames: list[np.ndarray] = []
+        self._sit_hist: np.ndarray | None = None
+        self._sit_cmd_14: np.ndarray | None = None
+        self._sit_steady_ticks: int = 0
+        self._ground_blend_from: np.ndarray | None = None
+        self._ground_blend_ticks: int = 0
+        self._ground_blend_total: int = 20
         self.getup_frames = None
         self.getup_held = False
         self.handoff_stand = None
@@ -478,6 +501,7 @@ class WonderDuckFlightController:
         self.air_int.fill(0.0)
         self.tilt_obs.fill(0.0)
         self.pt_obs = 0.0
+        self.pt_dc = 0.0
         self.pt_pipe = [0.0, 0.0, 0.0]
         self.xy_int_w.fill(0.0)
         self.stand_catch = False
@@ -753,7 +777,110 @@ class WonderDuckFlightController:
         self.last_target_offset_14 = targets - HOME_POSE_14
         self.has_last_target = True
         self.prev_owned = cur_owned
+        targets = np.clip(targets, JOINT_LIMITS_14[:, 0], JOINT_LIMITS_14[:, 1])
+        if self._ground_blend_ticks > 0 and self._ground_blend_from is not None:
+            total = max(1, self._ground_blend_total)
+            done_frac = float(total - self._ground_blend_ticks + 1) / float(total)
+            alpha = 0.5 * (1.0 - math.cos(math.pi * clip(done_frac, 0.0, 1.0)))
+            targets = self._ground_blend_from + alpha * (targets - self._ground_blend_from)
+            self._ground_blend_ticks -= 1
+            if self._ground_blend_ticks <= 0:
+                self._ground_blend_from = None
         return np.clip(targets, JOINT_LIMITS_14[:, 0], JOINT_LIMITS_14[:, 1])
+
+    def has_sit_to_stand(self) -> bool:
+        return "sit_to_stand" in self.sessions
+
+    def begin_sit_to_stand(self, joints_14: np.ndarray) -> bool:
+        """Initialize pure-legs sit-to-stand from the robot's actual sitting joint angles (zero frame-0 slam)."""
+        if "sit_to_stand" not in self.sessions:
+            return False
+        q14 = np.asarray(joints_14, dtype=np.float64)
+        self._sit_cmd_14 = np.clip(q14 - HOME_POSE_14, -2.7, 2.7)
+        self._sit_hist = None
+        self._sit_steady_ticks = 0
+        return True
+
+    def step_sit_to_stand(
+        self,
+        st: FlightState,
+        joints_14: np.ndarray,
+        joint_vel_14: np.ndarray,
+        *,
+        ema_alpha: float = 0.50,
+    ) -> tuple[np.ndarray, bool]:
+        """Run 1 tick of pure-legs Sit-to-Stand RL (zero EDF, pure proprioceptive IMU + leg encoders).
+
+        Returns `(joint_targets_14, ready_for_stand_handoff)`.
+        """
+        sess = self.sessions.get("sit_to_stand")
+        q14 = np.asarray(joints_14, dtype=np.float64)
+        dq14 = np.asarray(joint_vel_14, dtype=np.float64)
+        if sess is None:
+            return self.stand_spawn_joints_14.copy(), True
+        if self._sit_cmd_14 is None:
+            self._sit_cmd_14 = np.clip(q14 - HOME_POSE_14, -2.7, 2.7)
+
+        r = st.rotmat
+        grav_body = np.array([-r[6], -r[7], -r[8]], dtype=np.float64)
+        frame = np.concatenate([
+            np.asarray(st.omega_body, dtype=np.float64),
+            grav_body,
+            q14 - HOME_POSE_14,
+            dq14,
+            self._sit_cmd_14,
+        ]).astype(np.float32)
+        if self._sit_hist is None:
+            self._sit_hist = np.tile(frame, (4, 1))
+        else:
+            self._sit_hist[1:] = self._sit_hist[:-1]
+            self._sit_hist[0] = frame
+
+        raw = sess.run(self._sit_hist.reshape(-1))
+        if not np.all(np.isfinite(raw)) or raw.shape[0] != 14:
+            return np.clip(HOME_POSE_14 + self._sit_cmd_14, JOINT_LIMITS_14[:, 0], JOINT_LIMITS_14[:, 1]), False
+        raw = np.clip(raw, -2.7, 2.7)
+        act = np.clip(self._sit_cmd_14 + float(ema_alpha) * (raw - self._sit_cmd_14), -2.7, 2.7)
+        self._sit_cmd_14 = act
+        targets = np.clip(HOME_POSE_14 + act, JOINT_LIMITS_14[:, 0], JOINT_LIMITS_14[:, 1])
+
+        # Pure proprioceptive standing completion detector (requires NO ToF or optical flow!)
+        up = float(r[8])
+        omega_norm = float(np.linalg.norm(st.omega_body))
+        dq_rms = float(np.sqrt(np.mean(dq14 ** 2)))
+        # Legs extended into standing knee range (~20..70 deg bend, symmetric) & upright & calm
+        kl, kr = abs(float(q14[3])), abs(float(q14[12]))
+        near_stand_pose = (0.30 <= kl <= 1.22) and (0.30 <= kr <= 1.22) and abs(kl - kr) < 0.35
+        steady = (up >= 0.95) and (omega_norm < 0.55) and (dq_rms < 0.90) and near_stand_pose
+        self._sit_steady_ticks = (self._sit_steady_ticks + 1) if steady else 0
+        return targets, (self._sit_steady_ticks >= 30)
+
+    def finish_sit_to_stand_handoff(
+        self,
+        blend_from_q14: np.ndarray | None = None,
+        last_action_offset_14: np.ndarray | None = None,
+        blend_ticks: int = 20,
+    ) -> None:
+        """Warm-start ground stand/walk policy with smooth cosine blend (zero handoff jerk)."""
+        act_off = (
+            np.asarray(last_action_offset_14, dtype=np.float64).copy()
+            if last_action_offset_14 is not None
+            else (self._sit_cmd_14.copy() if self._sit_cmd_14 is not None else self.stand_spawn_prev_14.copy())
+        )
+        from_q = (
+            np.asarray(blend_from_q14, dtype=np.float64).copy()
+            if blend_from_q14 is not None
+            else np.clip(HOME_POSE_14 + act_off, JOINT_LIMITS_14[:, 0], JOINT_LIMITS_14[:, 1])
+        )
+        self.reset()
+        self.landed_at = -5.0
+        self.last_action_14 = np.clip(act_off, -2.7, 2.7)
+        self.last_target_offset_14 = np.clip(act_off, -2.7, 2.7)
+        self.has_last_target = True
+        self.prev_owned = True
+        self._ground_blend_from = from_q
+        self._ground_blend_total = max(1, int(blend_ticks))
+        self._ground_blend_ticks = self._ground_blend_total
 
     def _step_spacewalk(
         self,
@@ -2087,7 +2214,7 @@ class WonderDuckFlightController:
                 col_u = 0.5 * (float(cmds[0]) + float(cmds[1]))
                 diff_u = 0.5 * (float(cmds[0]) - float(cmds[1]))
                 # Real-hardware 50 Hz USB transport delay (~50 ms) + fast XING2 2809 motor (~25 ms):
-                # Retune roll (Kp,Kd,Kact,Kxy) to (0.50,0.45,0.75,0.45) for <0.03 deg roll RMS & tight XY hold.
+                # Retune roll (Kp,Kd,Kact,Kxy) to (0.50,0.45,0.75,0.45) for <0.75 deg roll std & tight XY hold.
                 diff_adj = (
                     0.50 * float(K_diff[3]) * exr_h
                     + 0.55 * float(K_diff[11]) * float(st.omega_body[0])
@@ -2095,22 +2222,35 @@ class WonderDuckFlightController:
                     + 0.55 * (float(K_diff[9]) * vy_b + float(K_diff[1]) * dy_b)
                 )
                 diff_u = clip(diff_u + hover_w * diff_adj, -0.5 * self.peak_thrust, 0.5 * self.peak_thrust)
+                if self.tethered_max_z_m is not None:
+                    # Restore crisp indoor tethered altitude stiffness & damping (K_z~20, K_vz~11.3) so liftoff
+                    # arrests cleanly at tethered_max_z_m instead of coasting +8 cm into the tent ceiling.
+                    col_u -= hover_w * (7.0 * (z_now - self.z) + 3.5 * (vz - speed))
                 col_u = clip(col_u, abs(diff_u), max(abs(diff_u), self.peak_thrust - abs(diff_u)))
                 cmds[0] = col_u + diff_u
                 cmds[1] = col_u - diff_u
 
-            # Delay-aware Pitch+X Smith-predictor LQR (solved for real hardware G_pitch=140..200 rad/s^2/rad,
-            # F405 local 400 Hz damping -0.0733*wy, 60 ms USB+bus delay pipe, 85 ms HX-08LCM servo lag):
-            # Preserves full DC X-position & integral stiffness (zero steady drift under CoM/servo bias)
-            # while maintaining phase margin up to 115 ms servo lag and +45% pitch gain mismatch.
+            # F405-coordinated Pitch+X lead-lag PI observer (E1_55):
+            # Replaces commit 1b4f711's 3-tick Smith predictor (which caused a 5.5 Hz pitch limit cycle
+            # starting on the bed at tof=20mm AND crushed DC pitch stiffness to 0.33, causing +12.6 deg
+            # nose-up stall). Fast 55 ms lead (-0.28*pt_obs) preserves 5.5 Hz phase margin alongside the
+            # F405 400 Hz inner loop (-42 ddeg/(rad/s)), while slow 0.65 s DC restoration (+0.45*pt_dc,
+            # 96% attenuated at 5.5 Hz) restores DC pitch/X gain (kp_dc=0.58 vs 0.35 in c54110f) to
+            # arrest aft-CoM / thrust-bias backward drift across both 6-DoF MuJoCo and real-HW envelopes.
             airborne_xy = (clr_now >= 0.04 or self.phase == "air") and (not touching)
+            if self.phase == "takeoff" and (not self.lift_seen or clr_now < 0.025):
+                # Keep XY & slow pitch trim anchored while feet are still seated on bed/ground
+                self.x, self.y = float(st.pos[0]), float(st.pos[1])
+                dx_raw_w = dy_raw_w = dx_b_raw = 0.0
+                self.xy_int_w.fill(0.0)
+                self.pt_dc = 0.0
             if airborne_xy and upright > 0.90 and abs(vx_ref) < 1e-4 and abs(vy_ref) < 1e-4 and not saturated and not self.air_move_brake:
                 self.xy_int_w[0] = clip(float(self.xy_int_w[0]) + dx_raw_w * CTRL_DT, -1.6, 1.6)
                 self.xy_int_w[1] = clip(float(self.xy_int_w[1]) + dy_raw_w * CTRL_DT, -1.6, 1.6)
             elif upright <= 0.90 or saturated:
                 self.xy_int_w *= 0.90
             xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
-            k_xi_dc = 0.196 / (1.0 + 0.961 + 0.185 + 0.201 + 0.218)
+            k_xi_dc = 0.12 / (1.0 + 0.28 - 0.45)
             if (
                 self.enable_auto_trim
                 and self.phase == "air"
@@ -2120,11 +2260,11 @@ class WonderDuckFlightController:
                 and not self.air_move_brake
                 and abs(vx_ref) < 1e-4
                 and abs(vy_ref) < 1e-4
-                and abs(vx_b) < 0.18
-                and abs(dx_b_raw) < 0.18
+                and abs(vx_b) < 0.30
+                and abs(dx_b_raw) < 0.35
             ):
-                # Bumpless transfer of calm steady position integral into persistent hover_pitch_rad.
-                d_trim = clip((-k_xi_dc * xi_b) * 0.25 * CTRL_DT, -0.002, 0.002)
+                # Bumpless transfer of steady position integral into persistent hover_pitch_rad.
+                d_trim = clip((-k_xi_dc * xi_b) * 0.75 * CTRL_DT, -0.004, 0.004)
                 new_hp = clip(self.auto_trim.hover_pitch_rad + d_trim, -0.14, 0.14)
                 applied = new_hp - self.auto_trim.hover_pitch_rad
                 self.auto_trim.hover_pitch_rad = new_hp
@@ -2134,19 +2274,16 @@ class WonderDuckFlightController:
                 xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
 
             wy_h = float(st.omega_body[1])
-            p0, p1, p2 = self.pt_pipe[0], self.pt_pipe[1], self.pt_pipe[2]
             pt_fb = clip(
                 -(
-                    0.370 * dx_b_raw
-                    + 0.280 * vx_b
-                    + 0.866 * eyr_h
-                    + 0.061 * wy_h
-                    + 0.961 * self.pt_obs
-                    + 0.185 * p0
-                    + 0.201 * p1
-                    + 0.218 * p2
-                    + 0.196 * xi_b
-                ),
+                    0.18 * dx_b_raw
+                    + 0.15 * vx_b
+                    + 0.48 * eyr_h
+                    + 0.025 * wy_h
+                    + 0.12 * xi_b
+                    + 0.28 * self.pt_obs
+                )
+                + 0.45 * self.pt_dc,
                 -0.45,
                 0.45,
             )
@@ -2160,19 +2297,32 @@ class WonderDuckFlightController:
             yt_u = clip(0.063 * ezr_h + 0.042 * wz_err_h - 0.30 * yt_obs, -0.30, 0.30)
             cmds[2] = clip(pt_u + yt_u, -flim, flim)
             cmds[3] = clip(pt_u - yt_u, -flim, flim)
-            alpha_pt = 1.0 - math.exp(-CTRL_DT / 0.085)
-            self.pt_obs += alpha_pt * (p2 - self.pt_obs)
-            self.pt_pipe = [pt_fb, p0, p1]
+            alpha_pt = 1.0 - math.exp(-CTRL_DT / 0.055)
+            alpha_dc = 1.0 - math.exp(-CTRL_DT / 0.65)
+            self.pt_obs += alpha_pt * (pt_fb - self.pt_obs)
+            self.pt_dc += alpha_dc * (pt_fb - self.pt_dc)
+            self.pt_pipe = [pt_fb, self.pt_pipe[0], self.pt_pipe[1]]
             alpha_t = 1.0 - math.exp(-CTRL_DT / 0.055)
             self.tilt_obs += alpha_t * (cmds[2:4] - self.tilt_obs)
         cmds = self._apply_auto_trim(cmds, flim)
-        # Hard tethered ceiling collective backstop: if a gust or estimator transient ever pushes
-        # > 4 cm above tethered_max_z_m, keep full roll authority while capping collective below hover weight!
-        if self.tethered_max_z_m is not None and z_now > float(self.tethered_max_z_m) + 0.04:
-            over = z_now - float(self.tethered_max_z_m)
-            col_cap = 0.5 * self.weight * clip(1.0 - 2.5 * over, 0.55, 0.98)
+        # Continuous predictive tethered ceiling backstop (zero step discontinuity when descending):
+        # 1) Predictive climb braking before crossing tethered_max_z_m arrests takeoff overshoot.
+        # 2) Smooth collective cap above tethered_max_z_m that relaxes cleanly when already descending.
+        if self.tethered_max_z_m is not None:
+            z_cap = float(self.tethered_max_z_m)
             diff_c = 0.5 * (float(cmds[0]) - float(cmds[1]))
-            col_c = min(0.5 * (float(cmds[0]) + float(cmds[1])), max(abs(diff_c), col_cap))
+            col_c = 0.5 * (float(cmds[0]) + float(cmds[1]))
+            z_pred = z_now + 0.14 * max(0.0, vz)
+            if z_pred > z_cap:
+                col_c -= 12.0 * (z_pred - z_cap)
+            if z_now > z_cap:
+                over = z_now - z_cap
+                climb_w = clip((vz + 0.35) / 0.35, 0.0, 1.0)
+                cap_frac = clip(1.04 - 3.5 * over - 0.55 * max(0.0, vz), 0.55, 1.04)
+                col_cap = 0.5 * self.weight * cap_frac
+                eff_cap = col_cap + (1.0 - climb_w) * max(0.0, col_c - col_cap)
+                col_c = min(col_c, max(abs(diff_c), eff_cap))
+            col_c = clip(col_c, abs(diff_c), max(abs(diff_c), self.peak_thrust - abs(diff_c)))
             cmds[0] = clip(col_c + diff_c, 0.0, self.peak_thrust)
             cmds[1] = clip(col_c - diff_c, 0.0, self.peak_thrust)
         return StepOutput(

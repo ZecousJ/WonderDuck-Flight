@@ -42,6 +42,8 @@ from .constants import (
     DEFAULT_FC_TRANSPORT,
     DEFAULT_FC_USB_PORT,
     DEFAULT_JOYSTICK_DEV,
+    DEFAULT_IMU_I2C_ADDR,
+    DEFAULT_IMU_I2C_BUS,
     DEFAULT_PICO_I2C_ADDR,
     DEFAULT_PICO_I2C_BUS,
     DEFAULT_SERVO_PORT,
@@ -59,7 +61,7 @@ from .constants import (
 )
 from .controller import MIN_FLIGHT_TWR, AutoTrimState, WonderDuckFlightController
 from .estimator import FlightStateEstimator
-from .hw_wonderduck import FlightCommandInput, GamepadInput, HxServoBus
+from .hw_wonderduck import FlightCommandInput, GamepadInput, HxServoBus, TrunkI2cImu, TrunkImuSample
 from .pico_i2c import (
     LinuxI2CTransport,
     LinuxUsbCdcTransport,
@@ -130,6 +132,8 @@ class WebConsoleConfig:
     auto_trim_file: str | None = "auto_trim.json"
     servo_neutral_file: str | None = None
     servo_port: str = DEFAULT_SERVO_PORT
+    imu_bus: int = DEFAULT_IMU_I2C_BUS
+    imu_addr: int = DEFAULT_IMU_I2C_ADDR
     use_leg_servos: bool = False
     enable_flips: bool = False
     hover_only: bool = False
@@ -146,7 +150,7 @@ class WebConsoleConfig:
     flow_swap_xy: bool = True
     flow_axis_sign: tuple[float, float] = (-1.65, -1.65)
     flow_max_weight: float = 0.28
-    flow_gyro_gate_rad_s: float = 1.8
+    flow_gyro_gate_rad_s: float = 0.85
 
 
 class _SystemdHelper:
@@ -450,29 +454,41 @@ class FlightWebRuntime:
 
         self.servos: HxServoBus | None = None
         self.leg_servo_status = "disabled"
-        self._leg_mode = "limp"  # "limp" (torque off) -> "homing" (1.5s soft ramp to HOME) -> "policy"
+        self._leg_mode = "limp"  # "limp" -> "sit_to_stand" | "homing" -> "policy"
         self._homing_start_s = 0.0
         self._homing_duration_s = 1.5
         self._homing_start_q = HOME_POSE_14.copy()
+        self._sit_started_s = 0.0
+        self._sit_fall_ticks = 0
         self._fall_tilt_ticks = 0
         self._last_joints_14 = HOME_POSE_14.copy()
+        self._leg_max_temp_c = 0.0
+        self._leg_temp_tick = 0
         self._legs_ready = False
         self._servo_err_streak = 0
         self._servo_fault_autoland = False
         self._servo_fault_logged = False
+        self._trunk_imu: TrunkI2cImu | None = None
+        self._trunk_imu_err_streak = 0
+        self._last_trunk_imu: TrunkImuSample | None = None
         self._estop_unconfirmed = False
         self._estop_error = ""
         self._estop_issued_at_s = 0.0
-        if cfg.use_leg_servos and not cfg.sim and not self._usb_waiting:
+        if cfg.use_leg_servos and not cfg.sim:
             try:
-                if self.pico.read_telemetry().flight_in_progress:
-                    self.leg_servo_status = "detached (F405 in flight)"
-                else:
-                    self._try_attach_leg_servos()
-            except (ValueError, OSError):
-                self.leg_servo_status = "detached (no telemetry)"
-        elif cfg.use_leg_servos and self._usb_waiting:
-            self.leg_servo_status = "waiting for FC USB"
+                self._trunk_imu = TrunkI2cImu(cfg.imu_bus, cfg.imu_addr)
+            except Exception:
+                self._trunk_imu = None
+            attach_legs = True
+            if not self._usb_waiting:
+                try:
+                    if self.pico.read_telemetry().flight_in_progress:
+                        self.leg_servo_status = "detached (F405 in flight)"
+                        attach_legs = False
+                except (ValueError, OSError):
+                    pass
+            if attach_legs:
+                self._try_attach_leg_servos()
 
         # Head-only level-gaze hold (IDs 30..34 ONLY, legs stay completely untouched/torque-off)
         # Active automatically in pure-hover mode (when full leg bus is not owned by FlightWebRuntime).
@@ -691,15 +707,36 @@ class FlightWebRuntime:
             except Exception:
                 pass
 
-    def _begin_soft_homing_locked(self, tlm: PicoTelemetry | None, now: float) -> tuple[bool, str]:
+    def _begin_soft_homing_locked(
+        self,
+        tlm: PicoTelemetry | None,
+        now: float,
+        *,
+        prefer_homing: bool = False,
+    ) -> tuple[bool, str]:
         if self.servos is None:
             return False, "腿部串口未连接"
-        if tlm is None or not self._read_ok or not tlm.imu_ok:
-            return False, "未收到有效飞控 IMU，禁止腿部上力起立"
-        roll_deg, flu_pitch_deg = _accel_to_rp_deg(tlm.accel_mps2)
-        pitch_deg = -flu_pitch_deg
-        if abs(roll_deg) > 25.0 or abs(pitch_deg) > 25.0:
-            msg = f"机身未放平（R={roll_deg:+.1f}°, P={pitch_deg:+.1f}°，需 ≤±25°），拒绝起立"
+        # Prefer body built-in IMU (/dev/i2c-5) on the ground, with F405 BMI088 fallback
+        ti = self._last_trunk_imu
+        if ti is not None:
+            roll_deg, flu_pitch_deg, _ = _quat_to_euler_deg(ti.quat)
+            pitch_deg = -flu_pitch_deg
+        elif tlm is not None and self._read_ok and tlm.imu_ok:
+            roll_deg, flu_pitch_deg = _accel_to_rp_deg(tlm.accel_mps2)
+            pitch_deg = -flu_pitch_deg
+        else:
+            return False, "未收到有效本体 IMU (/dev/i2c-5) 或飞控 IMU，禁止腿部上力起立"
+
+        if self._leg_max_temp_c >= 60.0:
+            msg = f"舵机温度过高 ({self._leg_max_temp_c:.0f}°C ≥ 60°C)，请先冷却后再起立"
+            self._log("warn", msg)
+            return False, msg
+
+        use_sit_rl = (not prefer_homing) and self.controller.has_sit_to_stand()
+        max_r = 35.0 if use_sit_rl else 25.0
+        max_p = 45.0 if use_sit_rl else 25.0
+        if abs(roll_deg) > max_r or abs(pitch_deg) > max_p:
+            msg = f"机身倾角过大（R={roll_deg:+.1f}°, P={pitch_deg:+.1f}°，需 |R|≤{max_r:.0f}° 且 |P|≤{max_p:.0f}°），拒绝起立"
             self._log("warn", msg)
             return False, msg
         try:
@@ -710,13 +747,98 @@ class FlightWebRuntime:
             msg = f"腿部上力失败: {exc}"
             self._log("err", msg)
             return False, msg
+        self._fall_tilt_ticks = 0
+        self._sit_fall_ticks = 0
+        if use_sit_rl:
+            self.controller.begin_sit_to_stand(self._last_joints_14)
+            self._sit_started_s = now
+            self._leg_mode = "sit_to_stand"
+            self.leg_servo_status = "sit-to-stand (坐姿自主起立中)"
+            self._log("ok", "启动纯双腿坐姿自主起立（P=15，不开桨），站稳后自动切入平衡与行走")
+            return True, "ok"
         self._homing_start_q = self._last_joints_14.copy()
         self._homing_start_s = now
         self._leg_mode = "homing"
-        self._fall_tilt_ticks = 0
-        self.leg_servo_status = "homing (1.5s soft stand)"
-        self._log("ok", "开始 1.5s 柔和回 HOME 站姿（P=15），请轻扶机身防倾倒")
+        self.leg_servo_status = "homing (1.5s 柔和回负重站姿)"
+        self._log("ok", "开始 1.5s 柔和回 2.15kg 负重站姿 standSpawn（P=15），请轻扶机身防倾倒")
         return True, "ok"
+
+    def _step_ground_legs_locked(
+        self,
+        st,
+        joints_14: np.ndarray,
+        joint_vel_14: np.ndarray,
+        policy_targets_14: np.ndarray | None,
+        now: float,
+    ) -> tuple[bool, str]:
+        """Step leg servos across sit_to_stand / homing / policy with limp_fall & thermal safety."""
+        if self.servos is None or self.controller.killed or self._leg_mode == "limp":
+            return False, ""
+        # Thermal guard while disarmed on ground
+        if self.controller.phase == "ground" and not self.arm.requested and self._leg_max_temp_c >= 62.0:
+            self._set_legs_limp_locked(f"检测到腿/头舵机温度达 {self._leg_max_temp_c:.0f}°C，已自动卸力防过热")
+            return False, ""
+
+        up_z = float(st.rotmat[8])
+        if self._leg_mode == "sit_to_stand":
+            if up_z < 0.40:
+                self._sit_fall_ticks += 1
+                if self._sit_fall_ticks >= 12:
+                    self._set_legs_limp_locked("坐姿起立过程中检测到机身倾翻 (>66°)，已触发自动卸力保护")
+                    return False, ""
+            else:
+                self._sit_fall_ticks = 0
+            if (now - self._sit_started_s) > 5.5:
+                self._set_legs_limp_locked("坐姿起立超时 (5.5s 未进入稳定站立)，已自动卸力保护舵机")
+                return False, ""
+            q_cmd, ready = self.controller.step_sit_to_stand(st, joints_14, joint_vel_14)
+            try:
+                self.servos.write_targets_14(q_cmd)
+            except Exception as exc:
+                return True, f"起立下发异常: {exc}"
+            if ready:
+                self.controller.finish_sit_to_stand_handoff()
+                self._leg_mode = "policy"
+                self._fall_tilt_ticks = 0
+                self.leg_servo_status = "standing / policy active"
+                self._log("ok", "坐姿自主起立完成！已 0.4s 平滑交接至地面站立/行走策略")
+            return False, ""
+
+        if self._leg_mode == "homing":
+            target_stand = self.controller.stand_spawn_joints_14
+            frac = min(1.0, max(0.0, (now - self._homing_start_s) / self._homing_duration_s))
+            alpha = 0.5 * (1.0 - math.cos(math.pi * frac))
+            q_cmd = self._homing_start_q + alpha * (target_stand - self._homing_start_q)
+            try:
+                self.servos.write_targets_14(q_cmd)
+            except Exception as exc:
+                return True, f"回中下发异常: {exc}"
+            if frac >= 1.0:
+                self.controller.finish_sit_to_stand_handoff(
+                    blend_from_q14=target_stand,
+                    last_action_offset_14=self.controller.stand_spawn_prev_14,
+                )
+                self._leg_mode = "policy"
+                self._fall_tilt_ticks = 0
+                self.leg_servo_status = "standing / policy active"
+                self._log("ok", "已平稳回到 2.15kg 负重站姿，地面平衡/行走策略已启用")
+            return False, ""
+
+        if self._leg_mode == "policy":
+            # Stock robotd limp_fall safety: on ground while disarmed, relax legs if fallen (>45 deg for 0.2s)
+            if self.controller.phase == "ground" and not self.arm.requested and up_z < 0.707:
+                self._fall_tilt_ticks += 1
+                if self._fall_tilt_ticks >= 10:
+                    self._set_legs_limp_locked("检测到机身倾倒 (>45°)，已触发 limp_fall 腿部自动卸力保护")
+                    return False, ""
+            else:
+                self._fall_tilt_ticks = 0
+            if policy_targets_14 is not None:
+                try:
+                    self.servos.write_targets_14(policy_targets_14)
+                except Exception as exc:
+                    return True, f"下发异常: {exc}"
+        return False, ""
 
     def _log(self, level: str, msg: str) -> None:
         if not hasattr(self, "_events"):
@@ -768,6 +890,12 @@ class FlightWebRuntime:
             except Exception:
                 pass
             self._head_bus = None
+        if self._trunk_imu is not None:
+            try:
+                self._trunk_imu.close()
+            except Exception:
+                pass
+            self._trunk_imu = None
         if self.gamepad is not None:
             try:
                 self.gamepad.close()
@@ -812,12 +940,22 @@ class FlightWebRuntime:
             if self._usb_waiting:
                 now = time.monotonic()
                 if not self._try_attach_usb_fc(now):
-                    if self.gamepad is not None:
-                        self.gamepad.poll(airborne=False)
-                    with self._lock:
-                        self._loop_hz = 0.0
-                        self._refresh_snapshot_locked(None, None, now)
-                    self._stop_evt.wait(0.25)
+                    # When legs are actively standing/rising/walking WITHOUT flight kit USB, run full 50 Hz!
+                    if self.servos is not None and self._leg_mode != "limp":
+                        if now < next_tick:
+                            self._stop_evt.wait(next_tick - now)
+                            if self._stop_evt.is_set():
+                                break
+                        next_tick += CTRL_DT
+                        start = time.monotonic()
+                        if start >= next_tick:
+                            next_tick = start + CTRL_DT
+                        self.step_once()
+                        self._loop_ms.append((time.monotonic() - start) * 1000)
+                        continue
+                    # Low-CPU 10 Hz idle wait (still polls gamepad Start + body IMU + 1 Hz body voltage!)
+                    self._poll_idle_ground_only(now)
+                    self._stop_evt.wait(0.10)
                     next_tick = time.monotonic()
                     continue
                 next_tick = time.monotonic()
@@ -832,6 +970,59 @@ class FlightWebRuntime:
                 next_tick = start + CTRL_DT
             self.step_once()
             self._loop_ms.append((time.monotonic() - start) * 1000)
+
+    def _read_trunk_imu(self) -> TrunkImuSample | None:
+        if self._trunk_imu is None:
+            return None
+        try:
+            sample = self._trunk_imu.read()
+            if sample is not None:
+                self._trunk_imu_err_streak = 0
+                self._last_trunk_imu = sample
+            return sample
+        except Exception:
+            self._trunk_imu_err_streak += 1
+            if self._trunk_imu_err_streak >= 10:
+                try:
+                    self._trunk_imu.close()
+                except Exception:
+                    pass
+                self._trunk_imu = None
+                self._last_trunk_imu = None
+            return None
+
+    def _poll_idle_ground_only(self, now: float) -> None:
+        """Low-CPU 10 Hz idle poll while waiting for FC USB (keeps gamepad Start, body IMU & 2S VBAT live)."""
+        ti = self._read_trunk_imu()
+        if self.servos is not None:
+            self._body_vbat_poll_tick += 1
+            if self._body_vbat_poll_tick >= 10:  # ~1 Hz
+                self._body_vbat_poll_tick = 0
+                try:
+                    fb = self.servos.read_feedback()
+                    self._last_joints_14 = fb.positions_14.copy()
+                    if bool(np.any(fb.ok_mask)):
+                        vv = fb.volts_15[fb.ok_mask]
+                        vv = vv[vv > 3.0]
+                        if vv.size > 0:
+                            self._body_vbat_v = float(np.median(vv))
+                        self._leg_max_temp_c = float(np.max(fb.temps_c_15[fb.ok_mask]))
+                except Exception:
+                    pass
+        gp_cmd = self.gamepad.poll(airborne=False) if self.gamepad is not None else None
+        with self._lock:
+            self._loop_hz = 0.0
+            if gp_cmd is not None:
+                if gp_cmd.emergency_kill:
+                    self.controller.killed = True
+                    self.controller.kill_reason = "gamepad_estop"
+                    self._set_legs_limp_locked("急停触发，腿部保持卸力")
+                if gp_cmd.req_start_stand and not self.controller.killed and self._leg_mode == "limp" and self.servos is not None:
+                    self._begin_soft_homing_locked(None, now)
+            st = None
+            if ti is not None:
+                st = self.estimator.update(None, ti, (0.0, 0.0), np.zeros(2), dt=0.10, joints_14=self._last_joints_14)
+            self._refresh_snapshot_locked(None, st, now)
 
     def _toss_clearance(self, tlm: PicoTelemetry | None) -> float:
         if tlm is None or tlm.vbat_v < MIN_FLIGHT_VBAT_V:
@@ -1067,6 +1258,7 @@ class FlightWebRuntime:
                     vv = vv[vv > 3.0]
                     if vv.size > 0:
                         self._body_vbat_v = float(np.median(vv))
+                    self._leg_max_temp_c = float(np.max(fb.temps_c_15[fb.ok_mask]))
                 if not leg_feedback_ok(fb):
                     tick_servo_fault = True
                     tick_servo_reason = "腿部关键舵机未响应"
@@ -1079,16 +1271,20 @@ class FlightWebRuntime:
             joints_14 = HOME_POSE_14.copy()
             joint_vel_14 = np.zeros(14, dtype=np.float64)
 
+        # 1b. Read body built-in I2C IMU (/dev/i2c-5) if available
+        trunk_imu_sample = self._read_trunk_imu()
+
         # 2. Read fresh telemetry from MicoAir405v2 over USB/I2C WITHOUT holding self._lock
         read_ok = False
         read_err = False
-        with self._pico_lock:
-            try:
-                self.pico.read_telemetry()
-                read_ok = True
-            except (OSError, ValueError):
-                read_ok = False
-                read_err = True
+        if not self._usb_waiting:
+            with self._pico_lock:
+                try:
+                    self.pico.read_telemetry()
+                    read_ok = True
+                except (OSError, ValueError):
+                    read_ok = False
+                    read_err = True
 
         io_action: tuple[Any, ...] | None = None
         confirm_indoor_kill_label: str | None = None
@@ -1153,9 +1349,7 @@ class FlightWebRuntime:
                 if gp_cmd.req_rest_legs and self.controller.phase == "ground" and not self.arm.requested:
                     self._set_legs_limp_locked("手柄长按 Start，腿部已卸力休息")
                 if gp_cmd.req_start_stand and self.controller.phase == "ground" and not self.arm.requested and not self.controller.killed:
-                    if self.pico_mode != PicoMode.FLIGHT:
-                        self._log("warn", "当前在台架模式 (BENCH_SAFE)，请先在 8095 切至「悬停试飞」再按 Start 起立")
-                    elif self._leg_mode == "limp":
+                    if self._leg_mode == "limp":
                         self._begin_soft_homing_locked(tlm, now)
                 if self.gamepad.disconnected:
                     if self.pico_mode == PicoMode.FLIGHT and self.controller.phase != "ground":
@@ -1214,8 +1408,40 @@ class FlightWebRuntime:
                         self._log("ok", "手柄确认更换 6S 电池，低电压锁定已解除")
 
             if tlm is None:
+                # Pure-ground standalone mode (6S flight kit unplugged): run 50 Hz sit-to-stand / stand / walk using body IMU!
+                st_gnd = None
+                out_gnd = None
+                ti_eff = trunk_imu_sample or self._last_trunk_imu
+                if ti_eff is not None:
+                    st_gnd = self.estimator.update(
+                        None, ti_eff, (0.0, 0.0), np.zeros(2), dt=elapsed_s,
+                        joints_14=joints_14 if self._legs_ready else None,
+                    )
+                if self.servos is not None and self._leg_mode != "limp":
+                    if st_gnd is None:
+                        self._set_legs_limp_locked("纯地面模式下本体 IMU 失效，腿部已自动卸力")
+                    else:
+                        if self._leg_mode == "policy":
+                            g_cmd = gp_cmd if gp_cmd is not None else FlightCommandInput()
+                            out_gnd = self.controller.step(
+                                st_gnd, joints_14, joint_vel_14,
+                                FlightCommandInput(
+                                    vx_twist=g_cmd.vx_twist,
+                                    vy_twist=g_cmd.vy_twist,
+                                    wz_twist=g_cmd.wz_twist,
+                                ),
+                                vbat_v=None,
+                                grounded_hint=True,
+                                edf_armed=False,
+                                elapsed_s=elapsed_s,
+                            )
+                        self._step_ground_legs_locked(
+                            st_gnd, joints_14, joint_vel_14,
+                            out_gnd.joint_targets_14 if out_gnd is not None else None,
+                            now,
+                        )
                 self._step_head_hold_locked(False, now)
-                self._refresh_snapshot_locked(None, None, now)
+                self._refresh_snapshot_locked(None, st_gnd, now, out=out_gnd)
                 return
 
             tlm_age = max(0.0, time.monotonic() - tlm.rx_time_s)
@@ -1287,7 +1513,14 @@ class FlightWebRuntime:
                 self._ctrl_wz = 0.0
 
             # 3. Update 50 Hz sensor fusion estimator
-            st = self.estimator.update(tlm if tlm_fresh else None, None, self._last_tilt_cmd, self.spool.act, dt=elapsed_s,
+            # Prefer body built-in IMU (/dev/i2c-5) on the ground while disarmed (matches stock robotd);
+            # switch to flight-proven 1 kHz F405 BMI088 whenever armed or airborne!
+            use_trunk_imu = (
+                trunk_imu_sample
+                if (trunk_imu_sample is not None and (not self.arm.requested) and self.controller.phase == "ground")
+                else None
+            )
+            st = self.estimator.update(tlm if tlm_fresh else None, use_trunk_imu, self._last_tilt_cmd, self.spool.act, dt=elapsed_s,
                                        joints_14=joints_14 if self._legs_ready else None)
 
             # 4. Compute control output depending on BENCH_SAFE vs FLIGHT mode
@@ -1467,38 +1700,14 @@ class FlightWebRuntime:
                         self._log("info", "腿部总线故障降落结束，已撤销使能")
 
                 if self.servos is not None and not self.controller.killed:
-                    if self._leg_mode == "homing":
-                        # Cosine ease-in-out soft interpolation to HOME_POSE_14 over 1.5s
-                        frac = min(1.0, max(0.0, (now - self._homing_start_s) / self._homing_duration_s))
-                        alpha = 0.5 * (1.0 - math.cos(math.pi * frac))
-                        q_cmd = self._homing_start_q + alpha * (HOME_POSE_14 - self._homing_start_q)
-                        try:
-                            self.servos.write_targets_14(q_cmd)
-                        except Exception as exc:
-                            tick_servo_fault = True
-                            tick_servo_reason = f"回中下发异常: {exc}"
-                        if frac >= 1.0:
-                            self._leg_mode = "policy"
-                            self._fall_tilt_ticks = 0
-                            self.controller.reset()
-                            self.leg_servo_status = "standing / policy active"
-                            self._log("ok", "已平稳回到 HOME 站姿，地面平衡/行走策略已启用")
-                    elif self._leg_mode == "policy":
-                        # Stock robotd limp_fall safety: on ground while disarmed, relax legs if fallen (>45 deg for 0.2s)
-                        if self.controller.phase == "ground" and not self.arm.requested and float(st.rotmat[8]) < 0.707:
-                            self._fall_tilt_ticks += 1
-                            if self._fall_tilt_ticks >= 10:
-                                self._set_legs_limp_locked("检测到机身倾倒 (>45°)，已触发 limp_fall 腿部自动卸力保护")
-                        else:
-                            self._fall_tilt_ticks = 0
-                        if self._leg_mode == "policy":
-                            try:
-                                self.servos.write_targets_14(out.joint_targets_14)
-                            except Exception as exc:
-                                tick_servo_fault = True
-                                tick_servo_reason = (
-                                    f"{tick_servo_reason}；下发异常: {exc}" if tick_servo_reason else f"下发异常: {exc}"
-                                )
+                    leg_wr_fault, leg_wr_reason = self._step_ground_legs_locked(
+                        st, joints_14, joint_vel_14, out.joint_targets_14, now
+                    )
+                    if leg_wr_fault:
+                        tick_servo_fault = True
+                        tick_servo_reason = (
+                            f"{tick_servo_reason}；{leg_wr_reason}" if tick_servo_reason else leg_wr_reason
+                        )
 
                 if self.servos is not None:
                     if tick_servo_fault:
@@ -1583,9 +1792,30 @@ class FlightWebRuntime:
                         self._last_thr_cmd = (thr_l_out, thr_r_out)
                         self._last_force_cmd = (float(out.edf_forces_n[0]), float(out.edf_forces_n[1]))
             else:
-                # In BENCH_SAFE mode, keep leg servos safely relaxed (limp) unless user explicitly stands up!
-                if self.servos is not None and self._leg_mode != "limp":
-                    self._set_legs_limp_locked("处于台架模式 (BENCH_SAFE)，腿部保持卸力安全态")
+                # In BENCH_SAFE mode: if armed for tilt bench test, keep legs limp; if disarmed, allow ground stand/walk!
+                if self.servos is not None and self.arm.requested and self._leg_mode != "limp":
+                    self._set_legs_limp_locked("台架已解锁，腿部自动卸力安全态")
+                elif self.servos is not None and (not self.arm.requested) and (not self.controller.killed) and self._leg_mode != "limp":
+                    out_b = None
+                    if self._leg_mode == "policy":
+                        g_cmd = gp_cmd if gp_cmd is not None else FlightCommandInput()
+                        out_b = self.controller.step(
+                            st, joints_14, joint_vel_14,
+                            FlightCommandInput(
+                                vx_twist=g_cmd.vx_twist,
+                                vy_twist=g_cmd.vy_twist,
+                                wz_twist=g_cmd.wz_twist,
+                            ),
+                            vbat_v=live_vbat,
+                            grounded_hint=True,
+                            edf_armed=False,
+                            elapsed_s=elapsed_s,
+                        )
+                    self._step_ground_legs_locked(
+                        st, joints_14, joint_vel_14,
+                        out_b.joint_targets_14 if out_b is not None else None,
+                        now,
+                    )
                 if self.arm.requested and tlm.phase == PicoPhase.ACTIVE:
                     if not tlm_fresh or not tlm.imu_ok:
                         self.arm.kill()
@@ -1752,6 +1982,9 @@ class FlightWebRuntime:
             },
             "leg_control": self._legs_ready,
             "leg_mode": self._leg_mode,
+            "has_sit_to_stand": bool(self.controller.has_sit_to_stand()),
+            "trunk_imu_ok": bool(self._last_trunk_imu is not None),
+            "leg_max_temp_c": round(self._leg_max_temp_c, 1),
             "i2c_errors": self._i2c_errors,
             "mode": self.pico_mode.name,
             "inherited_flight": self.pico.inherited_flight,
@@ -2441,6 +2674,30 @@ class FlightWebRuntime:
                 return 200, {"ok": True}
             return 400, {"ok": False, "error": f"未知操作: {action}"}
 
+    def legs_action(self, action: str) -> tuple[int, dict[str, Any]]:
+        now = time.monotonic()
+        with self._lock:
+            if self.servos is None:
+                return 409, {"ok": False, "error": "当前未接管腿部舵机总线（需以 --with-leg-servos 启动）"}
+            if self.arm.requested or self.controller.phase != "ground":
+                return 409, {"ok": False, "error": "飞行解锁或空中状态下禁止手动切换腿部起立/卸力"}
+            if self.controller.killed:
+                return 409, {"ok": False, "error": "处于急停锁定状态，请先复位急停"}
+            if action in ("stand", "sit_to_stand"):
+                if self._leg_mode != "limp":
+                    return 200, {"ok": True, "leg_mode": self._leg_mode}
+                ok, msg = self._begin_soft_homing_locked(self.pico.last_telemetry, now, prefer_homing=False)
+                return (200 if ok else 409), {"ok": ok, "message": msg, "leg_mode": self._leg_mode}
+            if action == "homing":
+                if self._leg_mode != "limp":
+                    return 200, {"ok": True, "leg_mode": self._leg_mode}
+                ok, msg = self._begin_soft_homing_locked(self.pico.last_telemetry, now, prefer_homing=True)
+                return (200 if ok else 409), {"ok": ok, "message": msg, "leg_mode": self._leg_mode}
+            if action == "limp":
+                self._set_legs_limp_locked("网页请求腿部卸力休息")
+                return 200, {"ok": True, "leg_mode": self._leg_mode}
+            return 400, {"ok": False, "error": f"未知腿部指令: {action}"}
+
     def robotd_action(self, action: str) -> tuple[int, dict[str, Any]]:
         if action not in ("stop", "start"):
             return 400, {"ok": False, "error": f"未知操作: {action}"}
@@ -2592,6 +2849,15 @@ def _make_handler(runtime: FlightWebRuntime):
                 self._send_json(code, res)
             elif path == "/api/autotrim":
                 code, res = runtime.auto_trim_action(str(body.get("action", "")))
+                self._send_json(code, res)
+            elif path == "/api/legs/stand":
+                code, res = runtime.legs_action("stand")
+                self._send_json(code, res)
+            elif path == "/api/legs/homing":
+                code, res = runtime.legs_action("homing")
+                self._send_json(code, res)
+            elif path == "/api/legs/limp":
+                code, res = runtime.legs_action("limp")
                 self._send_json(code, res)
             elif path == "/api/system/robotd":
                 code, res = runtime.robotd_action(str(body.get("action", "")))

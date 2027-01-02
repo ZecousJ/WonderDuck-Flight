@@ -364,10 +364,12 @@ class FlightStateEstimator:
         )
 
         # HOME puts the sensor below its 80 mm optical-flow range. Avoid
-        # integrating ground rocking into a fictitious launch velocity.
+        # integrating ground/bed rocking during spool-up into a fictitious launch velocity.
         grounded_below_flow_range = (
-            self.grounded_est and pico is not None and pico.tof_m < MIN_FLOW_TOF_M
-            and sum(act_est) < 0.5
+            self.grounded_est and pico is not None and (
+                pico.tof_m < 0.045
+                or (pico.tof_m < MIN_FLOW_TOF_M and sum(act_est) < 0.5)
+            )
         )
         need_flow = pico is not None and pico.tof_valid and pico.tof_m >= MIN_FLOW_TOF_M and up_z > 0.65
         if need_flow:
@@ -399,7 +401,7 @@ class FlightStateEstimator:
             cy, sy = math.cos(yaw), math.sin(yaw)
             vx_w_meas = cy * vx_body_meas - sy * vy_body_meas
             vy_w_meas = sy * vx_body_meas + cy * vy_body_meas
-            q_lo = min(0.15, self.flow_max_weight)
+            q_lo = min(0.02, self.flow_max_weight)
             q_weight = clip((pico.flow_quality - 30.0) / 140.0, q_lo, self.flow_max_weight)
             if self.flow_gyro_gate_rad_s > 0.0:
                 wxy = math.hypot(wx, wy)

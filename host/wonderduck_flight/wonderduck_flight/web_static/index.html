@@ -191,6 +191,19 @@
       </div>
 
       <div id="linkNotice" class="info-strip">等待飞控确认固件及联锁状态</div>
+      <!-- Ground Standing & Walking Bar (visible whenever leg servos are attached, works even without 6S FC!) -->
+      <div id="groundLegsCard" class="subcard hidden">
+        <div class="subcard-head">
+          <h3>地面起立与行走（纯双腿 · 无需 6S 电池）</h3>
+          <span class="badge" id="badgeLegMode">卸力坐姿</span>
+        </div>
+        <div class="action-row compact">
+          <button class="btn btn-primary btn-sm" id="btnLegStand">坐姿自主起立 (Start)</button>
+          <button class="btn btn-outline-accent btn-sm" id="btnLegHoming">手扶回负重站姿</button>
+          <button class="btn btn-secondary btn-sm" id="btnLegLimp">腿部卸力休息</button>
+        </div>
+        <div class="neutral-hint" id="hintLegMode">开机默认卸力坐姿。短按手柄 Start（或点上方按钮）从坐姿自主起立并切入平衡/行走；长按 Start 2.5s 卸力休息。</div>
+      </div>
       <!-- ===== BENCH_SAFE PANEL ===== -->
       <div id="panelBench" class="mode-panel">
         <div class="info-strip">

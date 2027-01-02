@@ -1166,6 +1166,8 @@ def cmd_web(args: argparse.Namespace) -> int:
         thrust_lut=args.thrust_lut,
         auto_trim_file=args.auto_trim_file or None,
         servo_port=args.servo_port,
+        imu_bus=int(getattr(args, "imu_bus", DEFAULT_IMU_I2C_BUS)),
+        imu_addr=int(getattr(args, "imu_addr", DEFAULT_IMU_I2C_ADDR)),
         use_leg_servos=bool(args.with_leg_servos),
         hover_only=bool(getattr(args, "hover_only", False)),
         joystick=getattr(args, "joystick", DEFAULT_JOYSTICK_DEV),
@@ -1264,6 +1266,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp_web.add_argument("--thrust-lut", default=None, help="Optional calibrated thrust_lut.json path")
     sp_web.add_argument("--auto-trim-file", default="auto_trim.json", help="Path to load/save 4-axis Auto-Trim JSON")
     sp_web.add_argument("--servo-port", default=DEFAULT_SERVO_PORT, help="HX leg servo serial port (default /dev/ttyS3)")
+    sp_web.add_argument("--imu-bus", type=int, default=DEFAULT_IMU_I2C_BUS, help="Body trunk IMU I2C bus (default 5)")
+    sp_web.add_argument("--imu-addr", type=lambda x: int(x, 0), default=DEFAULT_IMU_I2C_ADDR, help="Body trunk IMU I2C addr (default 0x50)")
     sp_web.add_argument("--with-leg-servos", action="store_true", help="Attach 15-joint leg HX servo bus (stop robotd first)")
     sp_web.add_argument("--hover-only", action="store_true", help="Hover & ground control only (disables spacewalk, flips, getup, boost/berserk)")
     sp_web.add_argument("--joystick", default=DEFAULT_JOYSTICK_DEV, help="Linux joydev path for PS3/Xbox gamepad (default /dev/input/js0)")

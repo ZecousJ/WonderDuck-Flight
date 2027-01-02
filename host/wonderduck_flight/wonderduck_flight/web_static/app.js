@@ -414,6 +414,31 @@
     $('fcHandoff').classList.toggle('hidden', !s.safety.fc_handoff || s.killed);
     if (!isFlightPilot && flightHoldTimer) stopFlightHold();
 
+    // Ground standing / sit-to-stand bar (works even when 6S FC USB is disconnected!)
+    const legsCard = $('groundLegsCard');
+    if (legsCard) {
+      const legsAttached = typeof s.leg_servos === 'string' && !s.leg_servos.startsWith('disabled') && !s.leg_servos.startsWith('detached');
+      legsCard.classList.toggle('hidden', !legsAttached);
+      if (legsAttached) {
+        const lm = s.leg_mode || 'limp';
+        const lmMap = {
+          limp: ['卸力坐姿', ''],
+          sit_to_stand: ['坐姿自主起立中...', 'warn'],
+          homing: ['柔和回站姿中...', 'warn'],
+          policy: ['站立 / 行走就绪', 'ok'],
+        };
+        const [lmTxt, lmCls] = lmMap[lm] || [lm, ''];
+        const imuTag = s.trunk_imu_ok ? ' · 本体IMU在线' : (fc && fc.imu_ok ? ' · 飞控IMU' : ' · 无IMU');
+        const tempTag = Number(s.leg_max_temp_c || 0) > 0 ? ` · ${Number(s.leg_max_temp_c).toFixed(0)}°C` : '';
+        $('badgeLegMode').textContent = `${lmTxt}${imuTag}${tempTag}`;
+        $('badgeLegMode').className = `badge ${lmCls}`.trim();
+        const canLegCtrl = streamLive() && onGround && !s.arm_requested && !s.killed;
+        $('btnLegStand').disabled = !(canLegCtrl && lm === 'limp');
+        $('btnLegHoming').disabled = !(canLegCtrl && lm === 'limp');
+        $('btnLegLimp').disabled = !(canLegCtrl && lm !== 'limp');
+      }
+    }
+
     // Config sliders sync (don't fight while user drags)
     if (document.activeElement !== $('sldMaxZ')) {
       $('sldMaxZ').value = s.tethered_max_z_m;
@@ -554,6 +579,25 @@
     const r = await apiPost('/api/system/robotd', { action });
     if (r.ok) showToast(`robotd 已${active ? '停止' : '启动'}`, 'ok');
   });
+
+  if ($('btnLegStand')) {
+    $('btnLegStand').addEventListener('click', async () => {
+      const r = await apiPost('/api/legs/stand');
+      if (r.ok) showToast('已启动坐姿自主起立', 'ok');
+    });
+  }
+  if ($('btnLegHoming')) {
+    $('btnLegHoming').addEventListener('click', async () => {
+      const r = await apiPost('/api/legs/homing');
+      if (r.ok) showToast('已启动 1.5s 柔和回负重站姿（请轻扶机身）', 'ok');
+    });
+  }
+  if ($('btnLegLimp')) {
+    $('btnLegLimp').addEventListener('click', async () => {
+      const r = await apiPost('/api/legs/limp');
+      if (r.ok) showToast('腿部已卸力休息', 'info');
+    });
+  }
 
   // ---------- BenchSafe Controls ----------
   $('btnBenchArm').addEventListener('click', () => {

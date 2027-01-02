@@ -1180,3 +1180,346 @@ def test_hover_only_smooth_air_transition_and_flow_calibration(tmp_path: Path) -
     loaded = AutoTrimState.load(trim_file)
     assert loaded.pitch_rad == 0.0
     assert abs(loaded.hover_pitch_rad - 0.03) < 1e-5
+
+
+def test_ground_only_trunk_imu_sit_to_stand_and_limp(tmp_path: Path, monkeypatch) -> None:
+    """Pure-ground standup & walking works without 6S FC USB via body TrunkI2cImu, with limp_fall & thermal guard."""
+    import numpy as np
+    from wonderduck_flight.constants import HOME_POSE_14, HOME_POSE_15, POLICY_JOINT_INDICES
+    from wonderduck_flight.hw_wonderduck import ServoFeedback15, TrunkImuSample
+
+    t_sim = [200.0]
+    rt, _mock = _make_runtime(monkeypatch, sim_clock_fn=lambda: t_sim[0], tmp_path=tmp_path)
+    try:
+        # Simulate 6S flight kit unplugged (_usb_waiting=True, no FC telemetry)
+        rt._usb_waiting = True
+        rt.pico.last_telemetry = None
+
+        class FakeTrunkImu:
+            def __init__(self) -> None:
+                self.quat = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
+            def read(self) -> TrunkImuSample:
+                return TrunkImuSample(
+                    quat=self.quat.copy(),
+                    gyro=np.zeros(3, dtype=np.float64),
+                    gravity=np.array([0.0, 0.0, -1.0], dtype=np.float64),
+                    accel_mps2=np.array([0.0, 0.0, 9.81], dtype=np.float64),
+                    timestamp_s=t_sim[0],
+                )
+            def close(self) -> None:
+                pass
+
+        class FakeServos:
+            def __init__(self) -> None:
+                self.torque = False
+                self.kp = 0
+                self.writes: list[np.ndarray] = []
+                self.temp_c = 32.0
+                self.q15 = HOME_POSE_15.copy()
+                # Start in standSpawn-like bent knees (ready to prove steady stand completion)
+                for pi, fi in enumerate(POLICY_JOINT_INDICES):
+                    self.q15[fi] = float(rt.controller.stand_spawn_joints_14[pi])
+            def configure_motion_registers(self) -> None:
+                pass
+            def set_position_p_gain(self, kp: int = 15) -> None:
+                self.kp = kp
+            def set_torque(self, enable: bool) -> None:
+                self.torque = bool(enable)
+            def read_feedback(self) -> ServoFeedback15:
+                return ServoFeedback15(
+                    self.q15.copy(),
+                    np.zeros(15, dtype=np.float64),
+                    np.full(15, 8.1, dtype=np.float64),
+                    np.full(15, self.temp_c, dtype=np.float64),
+                    np.ones(15, dtype=bool),
+                )
+            def write_targets_14(self, q14: np.ndarray) -> None:
+                self.writes.append(np.asarray(q14, dtype=np.float64).copy())
+            def close(self) -> None:
+                pass
+
+        class DummySitPolicy:
+            in_dim = 192
+            def run(self, obs: np.ndarray) -> np.ndarray:
+                assert obs.shape == (192,)
+                return (rt.controller.stand_spawn_joints_14 - HOME_POSE_14).astype(np.float64)
+
+        imu = FakeTrunkImu()
+        srv = FakeServos()
+        rt._trunk_imu = imu
+        rt.servos = srv
+        rt.leg_servo_status = "attached (limp - press Start to stand)"
+        rt.controller.sessions["sit_to_stand"] = DummySitPolicy()
+
+        # Idle poll populates trunk_imu & body_vbat even without FC USB
+        rt._poll_idle_ground_only(t_sim[0])
+        assert rt.get_snapshot()["trunk_imu_ok"] is True
+
+        # Trigger sit-to-stand without 6S FC USB -> enters sit_to_stand -> completes -> policy!
+        code, res = rt.legs_action("stand")
+        assert code == 200 and res["leg_mode"] == "sit_to_stand" and srv.torque and srv.kp == 15
+        for _ in range(35):
+            t_sim[0] += 0.02
+            rt.step_once()
+        assert rt._leg_mode == "policy"
+        assert len(srv.writes) >= 30
+
+        # Thermal guard: >= 62 C while disarmed on ground -> automatic limp!
+        srv.temp_c = 64.0
+        t_sim[0] += 0.02
+        rt.step_once()
+        assert rt._leg_mode == "limp" and not srv.torque
+
+        # While still hot (>= 60 C), re-standup is refused; once cooled, fallback homing uses standSpawn!
+        assert rt.legs_action("homing")[0] == 409
+        srv.temp_c = 34.0
+        t_sim[0] += 0.02
+        rt.step_once()
+        code, res = rt.legs_action("homing")
+        assert code == 200 and res["leg_mode"] == "homing"
+        homing_end_q = None
+        for _ in range(85):
+            t_sim[0] += 0.02
+            was_homing = rt._leg_mode == "homing"
+            rt.step_once()
+            if was_homing and rt._leg_mode == "policy":
+                homing_end_q = srv.writes[-1].copy()
+        assert rt._leg_mode == "policy" and homing_end_q is not None
+        assert np.allclose(homing_end_q, rt.controller.stand_spawn_joints_14, atol=1e-4)
+
+        # Explicit limp API relaxes legs
+        code, res = rt.legs_action("limp")
+        assert code == 200 and rt._leg_mode == "limp" and not srv.torque
+    finally:
+        rt.stop()
+
+
+def test_hover_only_pitch_delay_stability_ceiling_continuity_and_low_q_flow() -> None:
+    """Regression against 2027-01-02 flight_20240618_043614: 5.5 Hz pitch limit cycle, z=0.34m jump, and q_lo floor."""
+    import numpy as np
+    from wonderduck_flight.constants import HOME_POSE_14
+    from wonderduck_flight.controller import WonderDuckFlightController
+    from wonderduck_flight.estimator import FlightStateEstimator
+    from wonderduck_flight.flight_feedback import FlightState
+    from wonderduck_flight.hw_wonderduck import FlightCommandInput
+    from wonderduck_flight.pico_i2c import PicoFault, PicoTelemetry
+
+    # 1. Low-quality white-surface optical flow (flow_q=40) must NOT stay stuck at 0.15 floor,
+    #    and flow_gyro_gate_rad_s=0.85 must strongly suppress high pitch-rate flow updates.
+    est = FlightStateEstimator(
+        flow_axis_sign=(-1.65, -1.65),
+        flow_swap_xy=True,
+        flow_max_weight=0.28,
+        flow_gyro_gate_rad_s=0.85,
+        use_baro=False,
+    )
+    est.reset(z0=0.30)
+    tlm_lowq = PicoTelemetry(
+        version=4, seq=1, mode=PicoMode.FLIGHT, phase=PicoPhase.ACTIVE, fault=PicoFault.OK,
+        imu_ok=True, tof_valid=True, flow_valid=True, baro_ok=False,
+        servo_l_ok=True, servo_r_ok=True, interlock_closed=True,
+        vbat_low=False, vbat_crit=False, vbat_v=23.2, tof_m=0.30,
+        flow_vx_cms_at_1m=0.0, flow_vy_cms_at_1m=-200.0,  # +1.0 m/s raw observation
+        flow_quality=40, baro_alt_m=0.0,
+        accel_mps2=(0.0, 0.0, 9.81), gyro_rad_s=(0.0, 0.0, 0.0),
+        tilt_l_rad=0.0, tilt_r_rad=0.0, rx_time_s=1.0,
+    )
+    st_lowq = est.update(tlm_lowq, None, (0.0, 0.0), np.array([10.5, 10.5]), dt=0.02)
+    # (40-30)/140 = 0.0714 -> pulling ~+0.99 m/s by ~0.071 m/s (well below old 0.15 floor!)
+    assert 0.04 < float(st_lowq.vel_world[0]) < 0.10
+
+    est_gate = FlightStateEstimator(
+        flow_axis_sign=(-1.65, -1.65),
+        flow_swap_xy=True,
+        flow_max_weight=0.28,
+        flow_gyro_gate_rad_s=0.85,
+        use_baro=False,
+    )
+    est_gate.reset(z0=0.30)
+    tlm_gy = PicoTelemetry(
+        version=4, seq=1, mode=PicoMode.FLIGHT, phase=PicoPhase.ACTIVE, fault=PicoFault.OK,
+        imu_ok=True, tof_valid=True, flow_valid=True, baro_ok=False,
+        servo_l_ok=True, servo_r_ok=True, interlock_closed=True,
+        vbat_low=False, vbat_crit=False, vbat_v=23.2, tof_m=0.30,
+        flow_vx_cms_at_1m=0.0, flow_vy_cms_at_1m=0.0,
+        flow_quality=50, baro_alt_m=0.0,
+        accel_mps2=(0.0, 0.0, 9.81), gyro_rad_s=(0.0, 1.8, 0.0),
+        tilt_l_rad=0.0, tilt_r_rad=0.0, rx_time_s=1.0,
+    )
+    st_gy = est_gate.update(tlm_gy, None, (0.0, 0.0), np.array([10.5, 10.5]), dt=0.02)
+    assert abs(float(st_gy.vel_world[0])) < 0.02
+
+    # 2. Continuous tethered ceiling backstop: descending across z_cap + 0.04 (0.340 m) has ZERO step jump!
+    ctrl_z = WonderDuckFlightController(
+        assets_dir=ASSETS_DIR,
+        load_ground_onnx=False,
+        hover_only=True,
+        tethered_max_z_m=0.30,
+        indoor_safe_mode=True,
+        indoor_tilt_cutoff_deg=35.0,
+    )
+    ctrl_z.phase = "air"
+    ctrl_z.z = 0.30
+    prev_col = None
+    max_step = 0.0
+    for z_probe in np.linspace(0.36, 0.32, 21):
+        st_z = FlightState(
+            pos=np.array([0.0, 0.0, float(z_probe)]),
+            quat=np.array([1.0, 0.0, 0.0, 0.0]),
+            vel_world=np.array([0.0, 0.0, -0.35]),
+            omega_body=np.zeros(3),
+            tilt_pos=np.zeros(2),
+            tilt_vel=np.zeros(2),
+            act=np.array([10.5, 10.5]),
+            foot_clearance=float(z_probe) - 0.06,
+        )
+        out_z = ctrl_z.step(st_z, HOME_POSE_14.copy(), np.zeros(14), FlightCommandInput(), vbat_v=22.0, grounded_hint=False)
+        col_now = 0.5 * float(out_z.edf_forces_n[0] + out_z.edf_forces_n[1])
+        if prev_col is not None:
+            max_step = max(max_step, abs(col_now - prev_col))
+        prev_col = col_now
+    assert max_step < 0.35, f"discontinuous ceiling collective step detected: {max_step:.2f} N"
+
+    # 3. Closed-loop pitch stability under F405 -0.073*wy + 40 ms servo dead-time + 0.075 m IMU lever arm
+    #    (Gp = 180 rad/s^2/rad = +27% above real SysID 142 rad/s^2/rad)
+    ctrl_p = WonderDuckFlightController(
+        assets_dir=ASSETS_DIR,
+        load_ground_onnx=False,
+        hover_only=True,
+        tethered_max_z_m=0.30,
+        indoor_safe_mode=True,
+        indoor_tilt_cutoff_deg=35.0,
+    )
+    ctrl_p.phase = "air"
+    ctrl_p.x = ctrl_p.y = 0.0
+    ctrl_p.z = 0.30
+    ctrl_p.yaw = 0.0
+    dt = 0.005
+    u_buf = [0.0] * 5   # 20 ms USB delay
+    s_buf = [0.0] * 9   # 40 ms HX-08LCM servo dead time
+    x = vx = wy = t_real = vx_est = x_est = 0.0
+    eyr = math.radians(2.0)
+    t_eq = math.radians(3.5)
+    wy_hist, cT_hist, p_hist = [], [], []
+    for _ in range(140):
+        q = np.array([math.cos(0.5 * eyr), 0.0, math.sin(0.5 * eyr), 0.0])
+        st_p = FlightState(
+            pos=np.array([x_est, 0.0, 0.30]),
+            quat=q,
+            vel_world=np.array([vx_est, 0.0, 0.0]),
+            omega_body=np.array([0.0, wy, 0.0]),
+            tilt_pos=np.array([t_real, t_real]),
+            tilt_vel=np.zeros(2),
+            act=np.array([10.5, 10.5]),
+            foot_clearance=0.22,
+        )
+        out_p = ctrl_p.step(st_p, HOME_POSE_14.copy(), np.zeros(14), FlightCommandInput(), vbat_v=22.5, grounded_hint=False)
+        u_host = 0.5 * float(out_p.tilt_rad[0] + out_p.tilt_rad[1])
+        for _sub in range(4):
+            u_buf.append(u_host)
+            u_del = u_buf.pop(0)
+            pt_damp = max(-math.radians(8.0), min(math.radians(8.0), -0.073 * wy))
+            s_buf.append(max(-0.6, min(0.6, u_del + pt_damp)))
+            s_del = s_buf.pop(0)
+            t_real += (dt / 0.035) * (s_del - t_real)
+            ax_com = 9.81 * math.sin(eyr + t_real)
+            dwy = 180.0 * (t_real - t_eq) - 1.5 * wy
+            vx += ax_com * dt
+            x += vx * dt
+            wy += dwy * dt
+            eyr += wy * dt
+            vx_est += (ax_com + 0.075 * dwy) * dt
+        qw = 0.10 * math.exp(-((wy / 0.85) ** 2))
+        vx_est += qw * (vx - vx_est)
+        x_est += vx_est * 0.02
+        wy_hist.append(wy)
+        cT_hist.append(math.degrees(u_host))
+        p_hist.append(math.degrees(eyr))
+    assert max(abs(v) for v in p_hist) < 15.0, f"pitch peaked at {max(abs(v) for v in p_hist):.1f} deg"
+    assert float(np.std(wy_hist[40:])) < 0.35, f"pitch rate limit cycle detected: std={np.std(wy_hist[40:]):.2f}"
+    assert float(np.std(cT_hist[40:])) < 1.5, f"tilt command limit cycle detected: std={np.std(cT_hist[40:]):.2f} deg"
+
+    # 4. Pre-liftoff bed/ground spool-up (tof=20mm, high thrust while still grounded) must NOT integrate
+    #    mattress rocking into phantom forward launch velocity.
+    est_g = FlightStateEstimator(flow_axis_sign=(-1.65, -1.65), flow_swap_xy=True, use_baro=False)
+    est_g.reset(z0=0.06)
+    for k in range(25):
+        tlm_g = PicoTelemetry(
+            version=4, seq=k, mode=PicoMode.FLIGHT, phase=PicoPhase.ACTIVE, fault=PicoFault.OK,
+            imu_ok=True, tof_valid=True, flow_valid=False, baro_ok=False,
+            servo_l_ok=True, servo_r_ok=True, interlock_closed=True,
+            vbat_low=False, vbat_crit=False, vbat_v=22.5, tof_m=0.020,
+            flow_vx_cms_at_1m=0.0, flow_vy_cms_at_1m=0.0, flow_quality=10, baro_alt_m=0.0,
+            accel_mps2=(1.2, 0.0, 9.81), gyro_rad_s=(0.0, 0.0, 0.0),
+            tilt_l_rad=0.0, tilt_r_rad=0.0, rx_time_s=1.0 + 0.02 * k,
+        )
+        st_g = est_g.update(tlm_g, None, (0.0, 0.0), np.array([8.0, 8.0]), dt=0.02)
+    assert abs(float(st_g.vel_world[0])) < 1e-6 and abs(float(st_g.pos[0])) < 1e-6
+
+    # 5. Backward-drift acceptance test (separate from oscillation): 065055 measured asymmetries
+    #    (t_eq=+2.5 deg, thrust-vs-servo bias=-1.2 deg, flow_scale=0.80) from cold zero trim must arrest drift,
+    #    learn positive hover_pitch_rad, and hold within 10 cm on Flight #2 with learned trim!
+    from wonderduck_flight.controller import AutoTrimState
+
+    def _run_drift_flight(init_hp_rad: float):
+        ctrl_d = WonderDuckFlightController(
+            assets_dir=ASSETS_DIR,
+            load_ground_onnx=False,
+            hover_only=True,
+            tethered_max_z_m=0.30,
+            indoor_safe_mode=True,
+            indoor_tilt_cutoff_deg=35.0,
+            initial_auto_trim=AutoTrimState(hover_pitch_rad=init_hp_rad),
+        )
+        ctrl_d.phase = "air"
+        ctrl_d.x = ctrl_d.y = 0.0
+        ctrl_d.z = 0.30
+        ctrl_d.yaw = 0.0
+        u_b = [0.0] * 5
+        s_b = [0.0] * 8
+        xx = vxx = wyy = tr = vxe = xe = 0.0
+        ey = math.radians(1.8)
+        teq = math.radians(2.5)
+        thrb = math.radians(-1.2)
+        xs_out = []
+        for _ in range(150):
+            q = np.array([math.cos(0.5 * ey), 0.0, math.sin(0.5 * ey), 0.0])
+            st_d = FlightState(
+                pos=np.array([xe, 0.0, 0.30]),
+                quat=q,
+                vel_world=np.array([vxe, 0.0, 0.0]),
+                omega_body=np.array([0.0, wyy, 0.0]),
+                tilt_pos=np.array([tr, tr]),
+                tilt_vel=np.zeros(2),
+                act=np.array([10.5, 10.5]),
+                foot_clearance=0.22,
+            )
+            out_d = ctrl_d.step(st_d, HOME_POSE_14.copy(), np.zeros(14), FlightCommandInput(), vbat_v=22.5, grounded_hint=False)
+            uh = 0.5 * float(out_d.tilt_rad[0] + out_d.tilt_rad[1])
+            for _sub in range(4):
+                u_b.append(uh)
+                ud = u_b.pop(0)
+                pd = max(-math.radians(8.0), min(math.radians(8.0), -0.073 * wyy))
+                s_b.append(max(-0.6, min(0.6, ud + pd)))
+                sd = s_b.pop(0)
+                tr += (dt / 0.035) * (sd - tr)
+                axc = 9.81 * math.sin(ey + tr + thrb)
+                dw = 160.0 * (tr - teq) - 1.5 * wyy
+                vxx += axc * dt
+                xx += vxx * dt
+                wyy += dw * dt
+                ey += wyy * dt
+                vxe += (axc + 0.075 * dw) * dt
+            qw = 0.25 * math.exp(-((wyy / 0.85) ** 2))
+            vxe += qw * (0.80 * vxx - vxe)
+            xe += vxe * 0.02
+            xs_out.append(xx)
+        return xs_out, float(ctrl_d.auto_trim.hover_pitch_rad)
+
+    xs_f1, learned_hp = _run_drift_flight(0.0)
+    assert min(xs_f1) > -0.25, f"excessive cold-start backward drift: min_x={min(xs_f1):.3f} m"
+    assert abs(xs_f1[-1]) < 0.08, f"failed to return near anchor: end_x={xs_f1[-1]:.3f} m"
+    assert math.degrees(learned_hp) > 0.8, f"failed to learn positive hover_pitch_rad: {math.degrees(learned_hp):.2f} deg"
+
+    xs_f2, _ = _run_drift_flight(learned_hp)
+    assert min(xs_f2) > -0.10, f"Flight #2 warm-trim drift exceeded 10 cm: min_x={min(xs_f2):.3f} m"
