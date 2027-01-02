@@ -32,9 +32,9 @@ TILT_LIMIT_FLIGHT_RAD: float = 1.22
 TILT_LIMIT_RECOVER_RAD: float = 1.22  # ~69.9 deg (15 deg margin inside ~85 deg real-hardware bracket collision)
 FULL_VBAT_V: float = 25.2             # 6S full charge (4.20 V/cell, reference for 2.30 kgf * 90% = 20.30 N)
 NOMINAL_VBAT_V: float = 22.2          # 6S nominal under load (3.70 V/cell)
-LOW_VBAT_V: float = 21.4              # 3.57 V/cell -> warn / finish maneuver
+LOW_VBAT_V: float = 20.2              # 3.37 V/cell under load -> warn / finish maneuver (6S1P 21700 5000mAh)
 MIN_FLIGHT_VBAT_V: float = 21.6       # 3.60 V/cell resting -> minimum voltage to allow Flight arm/takeoff
-CRIT_VBAT_V: float = 20.4             # 3.40 V/cell under load, independent of available thrust margin
+CRIT_VBAT_V: float = 19.5             # 3.25 V/cell under load -> forced autoland (~1.35x TWR @ 2.15 kg, rests ~21.5 V)
 
 # MTF-02P physical mounting offset relative to trunk_base origin (from design/mechanism.py: bx=-85.6 mm, z=-43.5 mm)
 # Mounted under 03_battery_shelf facing -Z; foot sole sits ~0.112 m below trunk origin.

@@ -36,10 +36,10 @@ def test_voltage_warnings_and_no_pack_status():
     link = PicoFlightLink(tr)
     tr.vbat_mv = 0
     assert "[NO VBAT]" in cli._fmt_tlm(link.read_telemetry())
-    tr.vbat_mv = 21300
+    tr.vbat_mv = 20100
     tlm = link.read_telemetry()
     assert tlm.vbat_low and not tlm.vbat_crit
-    tr.vbat_mv = 20300
+    tr.vbat_mv = 19400
     assert link.read_telemetry().vbat_crit
 
 
@@ -196,7 +196,7 @@ def _run(monkeypatch, script, ticks=150, cap=0.95):
     frames = []
     t = 10.0
 
-    def poll():
+    def poll(*args, **kwargs):
         nonlocal t
         idx = len(frames)
         frames.append((tr.phase, tr.thr_l_pm, tr.thr_r_pm))
@@ -206,7 +206,7 @@ def _run(monkeypatch, script, ticks=150, cap=0.95):
     pad.poll.side_effect = poll
     tr.now_fn = lambda: t
     monkeypatch.setattr(cli, "_open_pico", lambda *a, **kw: link)
-    monkeypatch.setattr(cli, "GamepadInput", lambda *a: pad)
+    monkeypatch.setattr(cli, "GamepadInput", lambda *a, **kw: pad)
     monkeypatch.setattr(cli, "HxServoBus", lambda *a: legs)
     monkeypatch.setattr(cli.time, "monotonic", tr.now_fn)
     monkeypatch.setattr(cli.time, "sleep", lambda dt: None)
@@ -289,7 +289,7 @@ def test_loaded_voltage_rebound_does_not_clear_battery_lock(monkeypatch):
     def script(i, tr, mask, legs):
         if i >= 120:
             tr.tof_mm = 420 if 125 <= i < 190 else 68
-            tr.vbat_mv = 19800 if 155 <= i < 240 else 24500
+            tr.vbat_mv = 19200 if 155 <= i < 240 else 24500
             return FlightCommandInput(
                 up=float(120 <= i < 150),
                 req_arm_toggle=i in (255, 290), req_battery_swap=i == 280,

@@ -37,6 +37,7 @@ from .cli import (
     tilt_centered,
 )
 from .constants import (
+    CRIT_VBAT_V,
     CTRL_DT,
     DEFAULT_FC_TRANSPORT,
     DEFAULT_FC_USB_PORT,
@@ -48,6 +49,7 @@ from .constants import (
     HOME_POSE_14,
     HOME_POSE_15,
     JOINT_LIMITS_15,
+    LOW_VBAT_V,
     MIN_FLIGHT_VBAT_V,
     TRUNK_TO_FOOT_Z_M,
     MTF02P_MOUNT_OFFSET_X_M,
@@ -1802,8 +1804,8 @@ class FlightWebRuntime:
                 "servo_l_ok": bool(tlm.servo_l_ok),
                 "servo_r_ok": bool(tlm.servo_r_ok),
                 "vbat_v": round(tlm.vbat_v, 2),
-                "vbat_low": bool(tlm.vbat_low),
-                "vbat_crit": bool(tlm.vbat_crit),
+                "vbat_low": bool(6.0 <= tlm.vbat_v < LOW_VBAT_V),
+                "vbat_crit": bool(6.0 <= tlm.vbat_v < CRIT_VBAT_V),
                 "tof_mm": round(tlm.tof_m * 1000.0, 1),
                 "baro_ok": bool(tlm.baro_ok),
                 "baro_alt_m": round(tlm.baro_alt_m, 3),

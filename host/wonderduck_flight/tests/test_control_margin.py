@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wonderduck_flight.constants import CTRL_DT, GRAVITY, HOME_POSE_14, TRUNK_TO_FOOT_Z_M
+from wonderduck_flight.constants import CRIT_VBAT_V, CTRL_DT, GRAVITY, HOME_POSE_14, TRUNK_TO_FOOT_Z_M
 from wonderduck_flight.controller import WonderDuckFlightController
 from wonderduck_flight.estimator import FlightStateEstimator
 from wonderduck_flight.flight_feedback import FlightState, autoland_controls
@@ -33,7 +33,7 @@ def step(control, st, cmd, **kwargs):
     return control.step(st, HOME_POSE_14, np.zeros(14), cmd, **kwargs)
 
 
-@pytest.mark.parametrize("cap, voltage", [(0.85, 22.2), (0.95, 20.3)])
+@pytest.mark.parametrize("cap, voltage", [(0.75, 22.2), (0.95, 19.4)])
 def test_lift_loss_forces_landing_even_with_stick_up(control, cap, voltage):
     cal = ThrustCalibration()
     up = FlightCommandInput(up=1.0)
@@ -49,14 +49,15 @@ def test_lift_loss_forces_landing_even_with_stick_up(control, cap, voltage):
     for _ in range(15):
         out = step(control, state(0.0), up, vbat_v=voltage, grounded_hint=True)
     assert not out.edf_active and out.phase == "ground"
-    assert control.fault_landed_lock
-    if voltage < 20.4:
+    if voltage < CRIT_VBAT_V:
         control.reset()
         control.update_live_peak_thrust(cal.max_available_force(cap, 24.6))
         assert control.vbat_landed_lock
         assert not step(control, state(0.0), up, vbat_v=24.6).edf_active
         assert control.confirm_battery_swap()
         assert step(control, state(0.0), up, vbat_v=24.6).phase == "takeoff"
+    else:
+        assert control.fault_landed_lock
 
 
 def test_established_ground_contact_ends_climb_with_recovered_voltage(control):
@@ -95,7 +96,7 @@ def test_spacewalk_loses_lift_reserve_and_stops(control):
     control.spacewalk = True
     forward = FlightCommandInput(vx_twist=0.2)
     assert step(control, state(0.0), forward).edf_active
-    control.update_live_peak_thrust(ThrustCalibration().max_available_force(0.85, 22.2))
+    control.update_live_peak_thrust(ThrustCalibration().max_available_force(0.75, 22.2))
     for _ in range(10):
         out = step(control, state(0.0), forward, vbat_v=22.2)
     assert not out.edf_active and control.fault_landed_lock

@@ -26,7 +26,7 @@ STM32F405 与 [RK3566 上位机](../../host/wonderduck_flight/README.md)默认�
 | USB-C（主通信） | PA11 / PA12 | 直连 RK3566 USB 3.0 Host Type-C 口（**必须经 VBUS 5 V 电源隔离头 / 断 5 V 软线**，只通 D+/D-/GND）。传输 Protocol v4/v3 二进制帧（`[0xAA, 0x55] + 12B 指令`，轮询 `[0xAA, 0x55, 0xD4, 0x5A]` 返回 `[0xAA, 0x55] + 36B 遥测` 含 SPL06 相对气压高度，兼容 v3 `0xD3` 32B 遥测），空闲 2.5 s 自动恢复 2 Hz 文本诊断，全程兼容 `KILL` / `BOOTDFU` / `HX*` / `FLOW*` 文本命令 |
 | I²C1（可选备用） | PB6 / PB7 | 仍保持从机地址 `0x32` 兼容，默认悬空不接；仅在旧板卡或接 `/dev/i2c-3` 无源分线时作为备用（5 V/3.3 V 须挑空绝缘） |
 | PWM1 / PWM2 | PB0_ALT1 / PB1_ALT1，TIM3_CH3 / CH4 | 左 / 右套餐 80 A 电调。按到货针序只接 PWM 和地，BEC 输出针和未用辅助线分别绝缘 |
-| 电池电压 | PC0，ADC1_IN10 | VBAT 分压系数 21.2。低电压位为 <21.4 V，临界位为 <20.4 V，仅在测到 ≥6 V 时有效 |
+| 电池电压 | PC0，ADC1_IN10 | VBAT 分压系数 21.2。低电压位为 <20.2 V，临界位为 <19.5 V，仅在测到 ≥6 V 时有效 |
 | UART1 | PA9 / PA10，420000 bps | 2.4 GHz ELRS 接收机，CRSF，5 V 供电，TX/RX 交叉，CH5 授权 |
 | USART2 | PA2 / PA3，115200 bps | MTF-02P，使用正面 5 V 的 4P 串口，背面 DJI 6P 供电为 9 V |
 | UART4 | PA0 / PA1，1 Mbps | BusLinker V3.0 的 TTL 口，TX/RX 交叉、共地，5 V 挑空。外置 UBEC 7.4 V 供舵机 |

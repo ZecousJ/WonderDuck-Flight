@@ -41,8 +41,8 @@ constexpr uint32_t kFailsafeMaxMs = 5000;    // Hard maximum Failsafe duration b
 constexpr uint8_t kSeqWindow = 16;           // Sliding forward window for packet sequence numbers
 
 constexpr uint16_t kVbatConnectedMv = 6000;
-constexpr uint16_t kVbatLowMv = 21400;   // RK3566 LOW_VBAT_V
-constexpr uint16_t kVbatCritMv = 20400;  // RK3566 CRIT_VBAT_V
+constexpr uint16_t kVbatLowMv = 20200;   // RK3566 LOW_VBAT_V (3.37 V/cell under load, 6S 21700)
+constexpr uint16_t kVbatCritMv = 19500;  // RK3566 CRIT_VBAT_V (3.25 V/cell under load, 6S 21700)
 
 constexpr int16_t kServoAngleUnknown = -32768;
 

@@ -832,7 +832,7 @@ def test_tilt_off_center_and_missing_leg_prevent_launch(console):
 def test_low_battery_lock_requires_explicit_ground_swap(console):
     rt, mock, ticks = console
     _hover(rt, mock, ticks)
-    mock.vbat_mv = 19800
+    mock.vbat_mv = 19200
     ticks(12)
     assert rt.controller.vbat_forced_land
     mock.tof_mm = 68
