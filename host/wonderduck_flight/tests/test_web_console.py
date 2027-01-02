@@ -986,29 +986,20 @@ def test_launch_requires_stable_home_height(console):
     assert not rt.arm.requested and mock.thr_l_pm == mock.thr_r_pm == 0
 
 
-def test_hover_only_refuses_takeoff_from_a_slope(console):
-    """flight_20240618_045334 left a sloped bed 8.7 deg nose-up and shot backward."""
+@pytest.mark.parametrize("nose_up_deg", [7.2, 15.0, -12.0])
+def test_hover_only_takes_off_from_an_uneven_surface(console, nose_up_deg):
+    """The robot rarely sits level: it has to level itself after liftoff instead of refusing to launch."""
     import numpy as np
 
     rt, mock, ticks = console
+    rt.cfg.hover_only = rt.controller.hover_only = True
     _arm_flight(rt, mock, ticks)
-    frame, now = rt.pico.last_telemetry, time.monotonic()
-
-    def reasons(nose_up_deg, hover_only=True):
-        half = math.radians(-nose_up_deg) / 2.0
-        rt.cfg.hover_only = hover_only
-        rt.estimator.quat = np.array([math.cos(half), 0.0, math.sin(half), 0.0])
-        return " ".join(rt._evaluate_prearm_locked(frame, now)["launch_reasons"])
-
-    assert "起飞面不平" in reasons(8.7) and "P=+8.7°" in reasons(8.7)
-    assert "起飞面不平" in reasons(-5.5)
-    assert "起飞面不平" not in reasons(-4.7)  # flight_20240618_061918 sat like this and lifted off cleanly
-    assert "起飞面不平" not in reasons(8.7, hover_only=False)
-
-    reasons(8.7)
+    half = math.radians(-nose_up_deg) / 2.0
+    rt.estimator.quat = np.array([math.cos(half), 0.0, math.sin(half), 0.0])
+    assert rt._evaluate_prearm_locked(rt.pico.last_telemetry, time.monotonic())["launch_reasons"] == []
     rt._idle_spin_active = True
-    assert rt.trigger_takeoff("pilot", 1, rt.pico.last_telemetry.rx_time_s)[0] == 409
-    assert not rt.arm.requested and mock.thr_l_pm == mock.thr_r_pm == 0
+    status, body = rt.trigger_takeoff("pilot", 1, rt.pico.last_telemetry.rx_time_s)
+    assert status == 200, body
 
 
 def test_bench_servo_neutral_calibration_and_reset(console, tmp_path):

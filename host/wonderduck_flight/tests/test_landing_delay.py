@@ -90,8 +90,12 @@ def hover_controller(peak=None):
     return control
 
 
-def fly(lib, fault, servo_delay_s, kick=0.35, fault_s=1.0, end_s=5.0, com_aft=COM_AFT_M, stick=0.0, track=None):
-    """Hover at 0.30 m, apply `fault` and a rate kick, return (max tilt deg, landed, vz min, controller, submodes)."""
+def fly(lib, fault, servo_delay_s, kick=0.35, fault_s=1.0, end_s=5.0, com_aft=COM_AFT_M, stick=0.0, track=None,
+        rest=None):
+    """Hover at 0.30 m, apply `fault` and a rate kick, return (max tilt deg, landed, vz min, controller, submodes).
+
+    `rest` = (nose-up, roll) deg starts seated at that tilt and takes off instead.
+    """
     cal = ThrustCalibration.twin7_21700()
     peak = cal.max_available_force(0.95, LOADED_V)
     grid = np.linspace(0.0, 1.0, 401)
@@ -103,6 +107,13 @@ def fly(lib, fault, servo_delay_s, kick=0.35, fault_s=1.0, end_s=5.0, com_aft=CO
     p, v, w = np.array([0.0, 0.0, 0.30]), np.zeros(3), np.zeros(3)
     q = np.array([1.0, 0.0, 0.0, 0.0])
     thrust, tilt, spool = hover.copy(), np.zeros(2), hover.copy()
+    if rest is not None:
+        pitch, roll = -math.radians(rest[0]) / 2, math.radians(rest[1]) / 2
+        q = np.array([math.cos(roll) * math.cos(pitch), math.sin(roll) * math.cos(pitch),
+                      math.cos(roll) * math.sin(pitch), -math.sin(roll) * math.sin(pitch)])
+        p[2], hover = 0.062, np.zeros(2)
+        thrust, spool = hover.copy(), hover.copy()
+        control.phase, control.lift_seen = "ground", False
     motor_q = deque([hover.copy()] * steps(MOTOR_S))
     servo_q = deque([np.zeros(2)] * steps(servo_delay_s))
     seen = deque(maxlen=steps(USB_S / 2) + 1)
@@ -128,6 +139,7 @@ def fly(lib, fault, servo_delay_s, kick=0.35, fault_s=1.0, end_s=5.0, com_aft=CO
             o = control.step(
                 state, HOME_POSE_14.copy(), np.zeros(14),
                 FlightCommandInput(
+                    up=float(rest is not None and 0.1 < t < 1.0),
                     down=float(fault == "pilot_down" and t >= fault_s), vx_twist=0.30 * stick * (t >= fault_s),
                 ),
                 vbat_v=CRIT_VBAT_V - 0.2 if fault == "low_battery" and t >= fault_s else LOADED_V,
@@ -136,11 +148,13 @@ def fly(lib, fault, servo_delay_s, kick=0.35, fault_s=1.0, end_s=5.0, com_aft=CO
             modes.append(o.submode)
             if control.fc_handoff:
                 silent_s = t + 0.15
-            elif o.phase == "ground":
+            elif o.phase == "ground" and (rest is None or t > 1.0):
                 landed = True
                 break
             else:
-                f_cmd = np.asarray(o.edf_forces_n, dtype=float)
+                f_cmd = np.asarray(o.edf_forces_n, dtype=float) * o.edf_active
+                if o.phase == "takeoff":  # the web console ramps the liftoff throttle
+                    f_cmd = np.minimum(f_cmd, peak * (0.05 + max(0.0, t - 0.1) / 0.65))
                 spool += (1.0 - math.exp(-CTRL_DT / 0.042)) * (f_cmd - spool)
                 wire.append((t + USB_S / 2, np.r_[f_cmd, o.tilt_rad]))
         while wire and wire[0][0] <= t:
@@ -175,7 +189,7 @@ def fly(lib, fault, servo_delay_s, kick=0.35, fault_s=1.0, end_s=5.0, com_aft=CO
         q = q + 0.5 * DT * rate @ q
         q /= np.linalg.norm(q)
         if track is not None:
-            track.append((t, *p))
+            track.append((t, *p, *rot[2]))
         if t >= fault_s:
             worst = max(worst, math.degrees(math.acos(np.clip(quat_to_rotmat(q).reshape(3, 3)[2, 2], -1.0, 1.0))))
             vz_min = min(vz_min, float(v[2]))
@@ -222,6 +236,26 @@ def test_pilot_can_steer_during_the_landing(node_lib, fault):
 
     assert forward(1.0) - forward(0.0) > 0.15
     assert forward(-1.0) - forward(0.0) < -0.15
+
+
+@pytest.mark.parametrize("rest", [(7.0, 0.5), (15.0, 0.0), (-12.0, 0.0), (7.0, 4.0), (0.0, -10.0)])
+@pytest.mark.parametrize("balance_deg", [2.4, 4.5])
+def test_takeoff_from_a_tilted_rest_levels_itself(node_lib, rest, balance_deg):
+    """flight_20240618_045334 sat 8.7 deg nose-up, left the ground at 15 deg and ran backward."""
+    track = []
+    *_, control, _ = fly(
+        node_lib, "none", 0.035, kick=0.0, track=track, rest=rest,
+        com_aft=PIVOT_M * math.tan(math.radians(balance_deg)),
+    )
+    t, x, y, z, r20, r21, r22 = np.array(track).T
+    nose_up, roll = np.degrees(np.arcsin(r20)), np.degrees(np.arctan2(r21, r22))
+    off = np.argmax(z > 0.11)
+    assert off and not control.kill_reason and z[-1] > 0.20, "did not stay airborne"
+    assert np.degrees(np.arccos(r22[off:])).max() < max(map(abs, rest)) + 5.0
+    settled = t > t[-1] - 1.0  # before that it may still lean to fly back to the launch point
+    assert np.abs(roll[settled]).max() < 2.0 and np.abs(nose_up[settled] - balance_deg).max() < 3.0
+    assert math.hypot(x[-1] - x[off], y[-1] - y[off]) < 0.15
+    assert np.abs(x - x[off])[off:].max() < 0.30 and np.abs(y - y[off])[off:].max() < 0.06 + 0.04 * abs(rest[1])
 
 
 def test_short_flow_dropout_keeps_hovering(node_lib):
