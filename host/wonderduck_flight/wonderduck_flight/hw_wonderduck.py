@@ -521,6 +521,7 @@ class _GamepadLayout:
     name: str = "generic"
     ps3: bool = False
     right_x: int = 3
+    right_y: int = 4  # -1 when the pad does not report it
     triggers: tuple[int, int] = (2, 5)
     digital: bool = False
     faces: tuple[int, int, int, int] = (0, 1, 2, 3)  # south, east, spacewalk(west), flip(north)
@@ -556,6 +557,7 @@ class _GamepadLayout:
                 name=name,
                 ps3=True,
                 right_x=rx_idx,
+                right_y=axes.index(5) if 5 in axes else -1,
                 triggers=(8, 9),
                 digital=True,
                 faces=(14, 13, 15, 12),
@@ -589,6 +591,7 @@ class _GamepadLayout:
             name=name,
             ps3=ps3,
             right_x=rx_idx,
+            right_y=axes.index(4) if 4 in axes else -1,
             triggers=triggers,
             digital=digital,
             faces=(
@@ -680,8 +683,8 @@ class GamepadInput:
           R2 -> takeoff (when armed)
       - In air (`airborne=True`):
           R2 -> ascend (`up`), L2 -> descend (`down`)
-          Left stick U/D -> forward/back (`vx_twist`), Left stick L/R -> yaw (`wz_twist`)
-          Right stick L/R -> lateral strafe (`strafe`)
+          Left stick L/R -> yaw (`wz_twist`), Left stick U/D -> not used
+          Right stick U/D -> forward/back (`vx_twist`), Right stick L/R -> lateral strafe (`strafe`)
           East (Circle/B) -> AutoLand
       - Always active:
           Select+Start (Back+Start) -> Arm/Disarm on ground
@@ -827,6 +830,7 @@ class GamepadInput:
         lx = self._axis(0)                  # Left=-1, Right=+1
         ly = -self._axis(1)                 # Up=+1, Down=-1
         rx = -self._axis(layout.right_x)    # Left=+1, Right=-1
+        ry = -self._axis(layout.right_y)    # Up=+1, Down=-1
         if layout.digital:
             analog_tr = self._ps3_hidraw.read_triggers() if self._ps3_hidraw is not None else None
             if analog_tr is not None:
@@ -842,7 +846,7 @@ class GamepadInput:
         # After hot-plug/reconnect, hold neutral until pilot releases sticks/triggers/buttons (E-STOP still works!)
         if self._wait_neutral_after_connect:
             any_active = (
-                abs(lx) > 0.05 or abs(ly) > 0.05 or abs(rx) > 0.05
+                abs(lx) > 0.05 or abs(ly) > 0.05 or abs(rx) > 0.05 or abs(ry) > 0.05
                 or lt > 0.05 or rt > 0.05 or any(self.buttons.values())
             )
             if not any_active:
@@ -882,11 +886,11 @@ class GamepadInput:
 
         if self.stock_ground_drone_air:
             if airborne:
-                # Airborne mapping:
+                # Airborne mapping, American hand (Mode 2) with the throttle on the triggers:
                 #   R2 = ascend, L2 = descend
-                #   Left stick U/D = forward/back, Left stick L/R = yaw left/right
-                #   Right stick L/R = lateral strafe left/right
-                vx_twist = 0.30 * ly
+                #   Left stick L/R = yaw left/right, Left stick U/D = not used
+                #   Right stick U/D = forward/back, Right stick L/R = lateral strafe left/right
+                vx_twist = 0.30 * ry
                 vy_twist = 0.0
                 wz_twist = -1.00 * lx
                 strafe = rx

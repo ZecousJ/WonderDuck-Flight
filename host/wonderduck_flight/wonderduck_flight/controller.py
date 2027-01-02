@@ -66,13 +66,22 @@ HOVER_FLOW_LOSS_LAND_S = 0.50
 HOVER_LAND_STICK_MPS = 0.35    # stick speed kept during hover-only landings, same as in hover
 HOVER_FLOW_COAST_TAU_S = 0.60  # fade-out of the inertial velocity estimate without flow updates
 
-# Forward tilt that balances the aft CG, before the first flight has measured it. The servo readback averaged
-# 2.4-3.3 deg in the 2027-01-01 hovers and 4.1-4.6 deg on 2027-01-02.
-BALANCE_TILT_SEED_RAD = math.radians(3.5)
+# Forward tilt that balances the aft CG, before the first flight has measured it. The three 2027-01-02 launches
+# fitted 4.2, 4.6 and 4.8 deg (2.2-3.3 deg the day before).
+BALANCE_TILT_SEED_RAD = math.radians(4.5)
 BALANCE_TILT_LIMITS_RAD = (-0.03, 0.14)
-# Balance observer: d(pitch rate)/dt = GAIN * (measured tilt - balance tilt). No optical flow involved.
-BALANCE_PITCH_GAIN = 200.0     # rad/s^2 per rad, upper end of the measured 142-220: a low value rings with 60 ms servos
-BALANCE_OBS_BW_RAD_S = 3.0
+# Pitch plant: d(pitch rate)/dt = GAIN * (measured tilt - balance tilt). The thrust acts at the tilt axis, only
+# 50 mm above the CG (airframe.json), so GAIN = m*g*0.050/Iyy = 54; flight_20240618_054651 measured 52-71. The
+# 142-220 assumed before used the prop height as the lever arm: the observer then chased its own commands and the
+# pitch gains were too slow, which built up to a +-30 deg swing in that flight. Keep this at the low end.
+BALANCE_PITCH_GAIN = 54.0      # rad/s^2 per rad
+BALANCE_OBS_BW_RAD_S = 0.7     # slow, so it stays out of the attitude loop
+BALANCE_OBS_BW_START_RAD_S = 4.0  # right after liftoff, when the saved trim may be 1-2 deg off
+BALANCE_OBS_START_TAU_S = 0.6
+# Hover pitch law, tilt (rad) per m, m/s, rad, m*s and rad/s. Simulated stable for a plant
+# gain of 42-110 with 20-55 ms servo dead time; at 135 and above only up to about 35 ms.
+HOVER_PITCH_KX, HOVER_PITCH_KV, HOVER_PITCH_KTH, HOVER_PITCH_KI, HOVER_PITCH_KQ = 0.11, 0.08, 0.50, 0.01, 0.040
+HOVER_PITCH_LPF_S = 0.005
 
 
 @dataclass
@@ -388,11 +397,9 @@ class WonderDuckFlightController:
         self.tilt_obs = np.zeros(2, dtype=np.float64)
         self.balance_tilt = float(self.auto_trim.balance_tilt_rad)
         self._balance_rate = 0.0
+        self._balance_age_s = 0.0
         self._land_steering = False
         self.pt_lp = 0.0
-        self.pt_obs = 0.0
-        self.pt_dc = 0.0
-        self.pt_pipe = [0.0, 0.0, 0.0]
         self.xy_int_w = np.zeros(2, dtype=np.float64)
         self.wb_prev_flight_18 = np.zeros(18, dtype=np.float64)
         self.wb_prev_rec_18 = np.zeros(18, dtype=np.float64)
@@ -525,11 +532,9 @@ class WonderDuckFlightController:
         self.tilt_obs.fill(0.0)
         self.balance_tilt = float(self.auto_trim.balance_tilt_rad)
         self._balance_rate = 0.0
+        self._balance_age_s = 0.0
         self._land_steering = False
         self.pt_lp = 0.0
-        self.pt_obs = 0.0
-        self.pt_dc = 0.0
-        self.pt_pipe = [0.0, 0.0, 0.0]
         self.xy_int_w.fill(0.0)
         self.stand_catch = False
         self.stand_catch_ticks = 0
@@ -1142,7 +1147,8 @@ class WonderDuckFlightController:
         if st.flow_age_s >= REFERENCE_LOSS_S:
             vel = vel.copy()
             vel[:2] *= math.exp(-st.flow_age_s / HOVER_FLOW_COAST_TAU_S)
-            self.x, self.y = float(st.pos[0]), float(st.pos[1])
+            if st.flow_age_s >= HOVER_FLOW_LOSS_LAND_S:  # a short dropout must not move the hover point
+                self.x, self.y = float(st.pos[0]), float(st.pos[1])
         return replace(st, vel_world=vel, tilt_pos=self.cfg.ref[7:9].copy(), tilt_vel=np.zeros(2, dtype=np.float64))
 
     def _track_balance_tilt(self, st: FlightState, clr_now: float, touching: bool, *, landing: bool) -> None:
@@ -1158,10 +1164,14 @@ class WonderDuckFlightController:
             self._balance_rate = rate
             if self.phase == "takeoff":  # drop what the last touchdown did to the live value
                 self.balance_tilt = float(self.auto_trim.balance_tilt_rad)
+                self._balance_age_s = 0.0
             return
         tilt = 0.5 * float(st.tilt_pos[0] + st.tilt_pos[1])
         err = rate - self._balance_rate
-        bw = BALANCE_OBS_BW_RAD_S
+        bw = BALANCE_OBS_BW_RAD_S + (BALANCE_OBS_BW_START_RAD_S - BALANCE_OBS_BW_RAD_S) * math.exp(
+            -self._balance_age_s / BALANCE_OBS_START_TAU_S
+        )
+        self._balance_age_s += CTRL_DT
         self._balance_rate += CTRL_DT * (BALANCE_PITCH_GAIN * (tilt - self.balance_tilt) + 2.0 * bw * err)
         self.balance_tilt = clip(
             self.balance_tilt - CTRL_DT * (bw * bw / BALANCE_PITCH_GAIN) * err, *BALANCE_TILT_LIMITS_RAD
@@ -1253,18 +1263,7 @@ class WonderDuckFlightController:
             cmds[0] = col_u + diff_u
             cmds[1] = col_u - diff_u
 
-        # F405-coordinated 3-band Pitch+X compensator (DC boost + mid-band lead + HF roll-off):
-        # Replaces commit 1b4f711's 3-tick Smith predictor (which caused a 5.5 Hz pitch limit cycle
-        # starting on the bed at tof=20mm AND crushed DC pitch stiffness to 0.33, causing +12.6 deg
-        # nose-up stall). Pitch rate damping is handled solely by the zero-USB-delay F405 400 Hz
-        # inner loop (-42 ddeg/(rad/s), kd_host=0). On the host:
-        #   1) 52 ms 1st-order LPF (self.pt_lp) rolls off the ~2.5 Hz F405/servo resonance
-        #   2) 85 ms mid-band lead (-0.50*self.pt_obs) preserves phase margin under slow servos (tau_s=85 ms)
-        #   3) 0.52 s DC restoration (+0.78*self.pt_dc -> kp_dc=0.681, kx_dc=0.236) arrests aft-CoM /
-        #      thrust-bias backward drift.
-        # Verified damped across the full 63-corner pitch grid Gp=100..220 rad/s^2/rad x d_srv=20..60 ms
-        # (with 25 ms USB delay, including 12 s runs at 100/142/180/200/220 x 60 ms) AND slow-servo 3D
-        # (tau_s=85 ms, d_usb=40 ms, d_bus=20 ms: 13/14 clean cold and 13/14 warm+noisy).
+        # Pitch + X. Most of the pitch damping is the F405 400 Hz loop (-42 ddeg per rad/s, no USB delay).
         lifted_height = (z_now - self.launch_height) if self.launch_height is not None else clr_now
         airborne_xy = (lifted_height >= 0.035 or clr_now >= 0.04 or self.phase == "air") and (not touching)
         if self.phase == "takeoff" and (not self.lift_seen or lifted_height < 0.025):
@@ -1272,7 +1271,6 @@ class WonderDuckFlightController:
             self.x, self.y = float(st.pos[0]), float(st.pos[1])
             dx_raw_w = dy_raw_w = dx_b_raw = 0.0
             self.xy_int_w.fill(0.0)
-            self.pt_dc = 0.0
         if airborne_xy and upright > 0.90 and abs(vx_ref) < 1e-4 and abs(vy_ref) < 1e-4 and not saturated and not self.air_move_brake:
             self.xy_int_w[0] = clip(float(self.xy_int_w[0]) + dx_raw_w * CTRL_DT, -1.6, 1.6)
             self.xy_int_w[1] = clip(float(self.xy_int_w[1]) + dy_raw_w * CTRL_DT, -1.6, 1.6)
@@ -1285,17 +1283,11 @@ class WonderDuckFlightController:
             # loop only finds the tilt by letting the nose rise further, which accelerates backward.
             eyr_h += self.balance_tilt
 
-        pt_raw = (
-            -(
-                0.17 * dx_b_raw
-                + 0.12 * vx_b
-                + 0.49 * eyr_h
-                + 0.10 * xi_b
-                + 0.50 * self.pt_obs
-            )
-            + 0.78 * self.pt_dc
+        pt_raw = -(
+            HOVER_PITCH_KX * dx_b_raw + HOVER_PITCH_KV * vx_b + HOVER_PITCH_KTH * eyr_h
+            + HOVER_PITCH_KI * xi_b + HOVER_PITCH_KQ * float(st.omega_body[1])
         )
-        alpha_lp = 1.0 - math.exp(-CTRL_DT / 0.052)
+        alpha_lp = 1.0 - math.exp(-CTRL_DT / HOVER_PITCH_LPF_S)
         self.pt_lp += alpha_lp * (pt_raw - self.pt_lp)
         pt_fb = clip(self.pt_lp, -0.45, 0.45)
         pt_trim = self.balance_tilt if self.enable_auto_trim else 0.0
@@ -1309,11 +1301,6 @@ class WonderDuckFlightController:
         yt_u = clip(0.063 * ezr_h + 0.042 * wz_err_h - 0.30 * yt_obs, -0.30, 0.30)
         cmds[2] = clip(pt_u + yt_u, -flim, flim)
         cmds[3] = clip(pt_u - yt_u, -flim, flim)
-        alpha_pt = 1.0 - math.exp(-CTRL_DT / 0.085)
-        alpha_dc = 1.0 - math.exp(-CTRL_DT / 0.52)
-        self.pt_obs += alpha_pt * (pt_fb - self.pt_obs)
-        self.pt_dc += alpha_dc * (pt_fb - self.pt_dc)
-        self.pt_pipe = [pt_fb, self.pt_pipe[0], self.pt_pipe[1]]
         alpha_t = 1.0 - math.exp(-CTRL_DT / 0.055)
         self.tilt_obs += alpha_t * (cmds[2:4] - self.tilt_obs)
         return cmds
@@ -2296,7 +2283,6 @@ class WonderDuckFlightController:
         dv_max = 6.5 * CTRL_DT
         self.vx_air_cmd += clip(vx_des - self.vx_air_cmd, -dv_max, dv_max)
         self.vy_air_cmd += clip(vy_des - self.vy_air_cmd, -dv_max, dv_max)
-        prev_x, prev_y = self.x, self.y
         xy_lead = 0.72 if allow_boost else 0.55
         if cmd.down > cmd.up + 0.04 and (clr_now < 0.32 or (clr_now < 0.65 and vxy_now > 0.75)):
             self.x += 0.28 * (float(st.pos[0]) - self.x)
@@ -2316,8 +2302,10 @@ class WonderDuckFlightController:
                 self.air_move_brake = False
         self.x = clip(self.x + self.vx_air_cmd * CTRL_DT, float(st.pos[0]) - xy_lead, float(st.pos[0]) + xy_lead)
         self.y = clip(self.y + self.vy_air_cmd * CTRL_DT, float(st.pos[1]) - xy_lead, float(st.pos[1]) + xy_lead)
-        vx_ref = 0.0 if ((cmd.down > cmd.up + 0.04 and clr_now < 0.35) or (self.air_move_brake and not translating_now)) else clip((self.x - prev_x) / CTRL_DT, -2.9, 2.9)
-        vy_ref = 0.0 if ((cmd.down > cmd.up + 0.04 and clr_now < 0.35) or (self.air_move_brake and not translating_now)) else clip((self.y - prev_y) / CTRL_DT, -2.9, 2.9)
+        # The stick speed itself, not the motion of (x, y): re-anchoring on stick release moved the target by
+        # several cm in one tick, which the velocity term read as 1.2 m/s (flight_20240618_054651).
+        vx_ref = 0.0 if ((cmd.down > cmd.up + 0.04 and clr_now < 0.35) or (self.air_move_brake and not translating_now)) else self.vx_air_cmd
+        vy_ref = 0.0 if ((cmd.down > cmd.up + 0.04 and clr_now < 0.35) or (self.air_move_brake and not translating_now)) else self.vy_air_cmd
         self.yaw = wrap_angle(self.yaw + clip(cmd.wz_twist, -1.0, 1.0) * yaw_rate_max * CTRL_DT)
 
         saturated = max(float(st.act[0]), float(st.act[1])) >= 0.96 * self.peak_thrust
@@ -2349,7 +2337,7 @@ class WonderDuckFlightController:
             if quasi_hover:
                 if not saturated:
                     self.auto_trim.diff_n = clip(self.auto_trim.diff_n - 2.4 * exr * CTRL_DT, -2.4, 2.4)
-                # No attitude-based pitch learning: with one tilt axis 36 mm above the CG, a fore-aft CG error
+                # No attitude-based pitch learning: with one tilt axis 50 mm above the CG, a fore-aft CG error
                 # physically REQUIRES a steady body pitch (tan(delta) = dx / h). Driving body pitch to zero fights
                 # that equilibrium and parks the robot 17-23 cm off its hold point (MuJoCo-verified). The LQR
                 # position integrator (wind_int) already absorbs CG / servo-zero pitch error with 0 cm drift.

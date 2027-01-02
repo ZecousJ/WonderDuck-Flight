@@ -183,6 +183,33 @@ def test_gamepad_layout_neutral_yaw_triggers_and_swap(name, axes, keys, lt, rt, 
         os.close(wfd)
 
 
+@pytest.mark.parametrize("name,axes,right_x,right_y", [
+    ("Sony PLAYSTATION(R)3 Controller", bytes(range(6)), 3, 4),
+    ("PLAYSTATION(R)3 Controller", bytes([0, 1, 2, 5]), 2, 3),
+    ("Pro Controller", bytes([0, 1, 3, 4]), 2, 3),
+])
+def test_gamepad_american_hand_in_the_air(name, axes, right_x, right_y):
+    pad = GamepadInput("/no-device")
+    pad._layout = _GamepadLayout.from_codes(name, axes, array("H", []))
+    rest = {2: -1.0, 5: -1.0} if len(axes) == 6 else {}
+
+    def fly(**sticks):
+        pad.axes = {**rest, **{{"lx": 0, "ly": 1, "rx": right_x, "ry": right_y}[k]: v for k, v in sticks.items()}}
+        c = pad.poll(airborne=True)
+        return c.vx_twist, c.strafe, c.wz_twist, c.up, c.down
+
+    # joydev: up and left are negative. Commands: forward, left and counterclockwise are positive.
+    assert fly() == (0, 0, 0, 0, 0)
+    assert fly(ly=-1.0) == fly(ly=1.0) == (0, 0, 0, 0, 0)  # the throttle stays on R2/L2
+    assert fly(lx=-1.0) == (0, 0, 1, 0, 0)
+    assert fly(ry=-1.0) == (pytest.approx(0.30), 0, 0, 0, 0)
+    assert fly(ry=1.0) == (pytest.approx(-0.30), 0, 0, 0, 0)
+    assert fly(rx=-1.0) == (0, 1, 0, 0, 0)
+
+    pad._wait_neutral_after_connect = True  # a held right stick must not act right after a reconnect
+    assert fly(ry=-1.0) == (0, 0, 0, 0, 0)
+
+
 def _run(monkeypatch, script, ticks=150, cap=0.95):
     tr = MockPicoTransport()
     tr.tof_mm = 68

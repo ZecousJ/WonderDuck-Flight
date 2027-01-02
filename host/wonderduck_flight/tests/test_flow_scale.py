@@ -19,7 +19,8 @@ def test_estimator_reports_the_filmed_backward_drift():
     cfg = WebConsoleConfig(assets_dir=LOG.parent)
     est = FlightStateEstimator(
         flow_axis_sign=cfg.flow_axis_sign, flow_swap_xy=cfg.flow_swap_xy, flow_max_weight=cfg.flow_max_weight,
-        flow_gyro_gate_rad_s=cfg.flow_gyro_gate_rad_s, use_baro=False,
+        flow_gyro_gate_rad_s=cfg.flow_gyro_gate_rad_s, flow_rot_scale=cfg.flow_rot_scale,
+        flow_accel_bias_gain=cfg.flow_accel_bias_gain, use_baro=False,
     )
     with LOG.open(encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))

@@ -148,9 +148,11 @@ class WebConsoleConfig:
     # T7 real-hardware MTF-02P optical-flow calibration (mounted FRD rotated 90 deg CW under
     # 03_battery_shelf, MSP v2 scale ~1.65x; measured corr(fx,gx)=-0.935, corr(fy,gy)=+0.867).
     flow_swap_xy: bool = True
-    # Forward is higher than the gyro-derived 1.65: the 065055/063448 videos (380 mm motor spacing) and the
-    # accelerometer both give 2.2-2.8, i.e. 1.65 hid about a third of the backward drift.
-    flow_axis_sign: tuple[float, float] = (-2.3, -1.65)  # (forward, left)
+    # Body rotation calibrates at 1.7-2.2, translation (accelerometer and filmed drift) at 2.6-5: the sensor
+    # under-reports real motion, worst over bed sheets. 3.0 also matches the filmed 0.5 m left drift of 045109.
+    flow_axis_sign: tuple[float, float] = (-3.0, -3.0)  # (forward, left)
+    flow_rot_scale: float = 1.9
+    flow_accel_bias_gain: float = 1.3
     flow_max_weight: float = 0.28
     flow_gyro_gate_rad_s: float = 0.85
 
@@ -426,6 +428,8 @@ class FlightWebRuntime:
             flow_swap_xy=False if cfg.sim else cfg.flow_swap_xy,
             flow_max_weight=0.65 if cfg.sim else cfg.flow_max_weight,
             flow_gyro_gate_rad_s=0.0 if cfg.sim else cfg.flow_gyro_gate_rad_s,
+            flow_rot_scale=None if cfg.sim else cfg.flow_rot_scale,
+            flow_accel_bias_gain=0.0 if cfg.sim else cfg.flow_accel_bias_gain,
             use_baro=not cfg.indoor_safe_mode,
         )
         self.peak_thr = min(init_max_thr, self.cal.max_calibrated_throttle)
@@ -1339,7 +1343,7 @@ class FlightWebRuntime:
                 self._hz_window_t0 = now
                 self._hz_window_ticks = 0
 
-            # Poll PS3 / Xbox gamepad on every tick (Ground=stock, Air=R2/L2/L-stick-fwd+yaw/R-stick-strafe)
+            # Poll PS3 / Xbox gamepad on every tick (Ground=stock, Air=R2/L2, L-stick yaw, R-stick fwd+strafe)
             gp_cmd = (
                 self.gamepad.poll(airborne=(self.controller.phase != "ground"))
                 if self.gamepad is not None

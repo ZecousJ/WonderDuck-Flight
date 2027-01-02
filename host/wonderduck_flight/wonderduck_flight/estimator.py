@@ -74,6 +74,8 @@ class FlightStateEstimator:
         flow_swap_xy: bool = False,
         flow_max_weight: float = 0.65,
         flow_gyro_gate_rad_s: float = 0.0,
+        flow_rot_scale: float | None = None,
+        flow_accel_bias_gain: float = 0.0,
         mahony_kp: float = 0.25,
         mahony_kp_ground: float = 1.6,
         mahony_ki: float = 0.05,
@@ -89,6 +91,10 @@ class FlightStateEstimator:
         self.flow_swap_xy = flow_swap_xy
         self.flow_max_weight = float(clip(flow_max_weight, 0.0, 0.95))
         self.flow_gyro_gate_rad_s = max(0.0, float(flow_gyro_gate_rad_s))
+        # Scale that maps raw flow to body rotation; None = same as flow_axis_sign. The MTF-02P sees rotation at
+        # almost full scale but under-reports translation, so the gyro compensation needs its own factor.
+        self.flow_rot_gain = (1.0, 1.0) if flow_rot_scale is None else tuple(abs(s) / flow_rot_scale for s in flow_axis_sign)
+        self.flow_accel_bias_gain = float(flow_accel_bias_gain)
         self.mahony_kp = mahony_kp
         self.mahony_kp_ground = mahony_kp_ground
         self.mahony_ki = mahony_ki
@@ -107,6 +113,7 @@ class FlightStateEstimator:
         self.range_age_s = 0.0
         self.flow_age_s = 0.0
         self._az_bias = 0.0
+        self._acc_bias_xy = np.zeros(2, dtype=np.float64)  # heading frame, m/s^2
         self._gyro_int = np.zeros(3, dtype=np.float64)
         self._att_initialized = False
         # 2x2 covariance for [z_world, vz] Kalman filter + terrain-offset separation
@@ -136,6 +143,7 @@ class FlightStateEstimator:
         self.pos[1] = 0.0
         self.pos[2] = max(0.02, float(self.agl_z))
         self.vel[:] = 0.0
+        self._acc_bias_xy[:] = 0.0
         self._az_bias = 0.0
         self._baro_bias = None
         self._step_streak = 0
@@ -376,8 +384,11 @@ class FlightStateEstimator:
             self.flow_age_s = 0.0 if pico.flow_valid else self.flow_age_s + dt
         elif self.grounded_est:
             self.flow_age_s = 0.0
-        self.vel[0] += float(acc_world[0]) * dt
-        self.vel[1] += float(acc_world[1]) * dt
+        yaw = math.atan2(rmat[1, 0], rmat[0, 0])
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        bx, by = float(self._acc_bias_xy[0]), float(self._acc_bias_xy[1])
+        self.vel[0] += (float(acc_world[0]) - (cy * bx - sy * by)) * dt
+        self.vel[1] += (float(acc_world[1]) - (sy * bx + cy * by)) * dt
         if grounded_below_flow_range:
             self.vel[:2] = 0.0
         elif need_flow and pico.flow_valid:
@@ -392,13 +403,11 @@ class FlightStateEstimator:
             # v_sensor = v_trunk + omega x [x_mtf, 0, z_mtf]
             h_slant = max(MIN_FLOW_TOF_M, pico.tof_m)
             wx, wy, wz = float(self.omega[0]), float(self.omega[1]), float(self.omega[2])
-            vx_sensor_b = (fx_rad_s + wy) * h_slant
-            vy_sensor_b = (fy_rad_s - wx) * h_slant
+            vx_sensor_b = (fx_rad_s + self.flow_rot_gain[0] * wy) * h_slant
+            vy_sensor_b = (fy_rad_s - self.flow_rot_gain[1] * wx) * h_slant
             vx_body_meas = vx_sensor_b - (wy * MTF02P_MOUNT_OFFSET_Z_M)
             vy_body_meas = vy_sensor_b - (wz * MTF02P_MOUNT_OFFSET_X_M - wx * MTF02P_MOUNT_OFFSET_Z_M)
             # Project body horizontal flow into world XY via yaw
-            yaw = math.atan2(rmat[1, 0], rmat[0, 0])
-            cy, sy = math.cos(yaw), math.sin(yaw)
             vx_w_meas = cy * vx_body_meas - sy * vy_body_meas
             vy_w_meas = sy * vx_body_meas + cy * vy_body_meas
             q_lo = min(0.02, self.flow_max_weight)
@@ -406,8 +415,14 @@ class FlightStateEstimator:
             if self.flow_gyro_gate_rad_s > 0.0:
                 wxy = math.hypot(wx, wy)
                 q_weight *= math.exp(-((wxy / self.flow_gyro_gate_rad_s) ** 2))
-            self.vel[0] += q_weight * (vx_w_meas - float(self.vel[0]))
-            self.vel[1] += q_weight * (vy_w_meas - float(self.vel[1]))
+            ex, ey = vx_w_meas - float(self.vel[0]), vy_w_meas - float(self.vel[1])
+            self.vel[0] += q_weight * ex
+            self.vel[1] += q_weight * ey
+            # A 1 deg attitude error looks like 0.17 m/s^2 and would otherwise become a steady drift.
+            if self.flow_accel_bias_gain > 0.0:
+                k_bias = self.flow_accel_bias_gain * q_weight
+                self._acc_bias_xy[0] = clip(bx - k_bias * (cy * ex + sy * ey), -0.5, 0.5)
+                self._acc_bias_xy[1] = clip(by - k_bias * (cy * ey - sy * ex), -0.5, 0.5)
         else:
             # Gentle aerodynamic drag damping when optical flow is temporarily unavailable
             damp = math.exp(-0.35 * dt)

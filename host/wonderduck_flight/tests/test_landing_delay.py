@@ -23,7 +23,8 @@ from wonderduck_flight.thrust_cal import ThrustCalibration
 
 ROOT = Path(__file__).resolve().parents[3]
 MASS, INERTIA = 2.15, np.array([0.0334, 0.0195, 0.0207])
-ARM_M, PIVOT_M, COM_AFT_M = 0.19, 0.13, 0.0048
+# The thrust acts at the tilt axis, 50 mm above the CG, not at the props: m*g*0.050/Iyy = 54 rad/s^2 per rad.
+ARM_M, PIVOT_M, COM_AFT_M = 0.19, 0.050, 0.0037
 DT, USB_S, MOTOR_S, LOADED_V = 0.0025, 0.030, 0.015, 21.5
 
 BRIDGE = r"""
@@ -222,7 +223,7 @@ def test_flow_loss_does_not_run_backward_with_an_aft_cg(node_lib, balance_deg):
     assert landed and worst < 12.0
     # The 7542449 code ran back 0.4-0.9 m here.
     assert np.abs(lost[: round(2.0 / DT)]).max() < 0.20, f"moved {lost.min():+.2f}/{lost.max():+.2f} m"
-    assert abs(math.degrees(control.auto_trim.balance_tilt_rad) - balance_deg) < 0.8
+    assert abs(math.degrees(control.auto_trim.balance_tilt_rad) - balance_deg) < 1.0  # from 4.5 in 1 s
 
 
 @pytest.mark.parametrize("fault", ["pilot_down", "flow"])
@@ -251,7 +252,8 @@ def test_takeoff_from_a_tilted_rest_levels_itself(node_lib, rest, balance_deg):
     nose_up, roll = np.degrees(np.arcsin(r20)), np.degrees(np.arctan2(r21, r22))
     off = np.argmax(z > 0.11)
     assert off and not control.kill_reason and z[-1] > 0.20, "did not stay airborne"
-    assert np.degrees(np.arccos(r22[off:])).max() < max(map(abs, rest)) + 5.0
+    # Nose-down rest overshoots most: the 50 mm lever arm is slow to stop the nose coming up.
+    assert np.degrees(np.arccos(r22[off:])).max() < max(map(abs, rest)) + 6.0
     settled = t > t[-1] - 1.0  # before that it may still lean to fly back to the launch point
     assert np.abs(roll[settled]).max() < 2.0 and np.abs(nose_up[settled] - balance_deg).max() < 3.0
     assert math.hypot(x[-1] - x[off], y[-1] - y[off]) < 0.15
