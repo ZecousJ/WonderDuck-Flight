@@ -101,7 +101,7 @@ def test_cpp_python_protocol_v3_binary_parity() -> None:
       if (std::fread(cmd, 1, sizeof(cmd), stdin) != sizeof(cmd)) return 7;
       c.receive(cmd, sizeof(cmd), 2040, true, true);
       if (c.phase != wd::Active || c.thr_l_pm != 637 || c.thr_r_pm != 642 ||
-          c.tilt_l_ddeg != -845 || c.tilt_r_ddeg != 850) return 8;
+          c.tilt_l_ddeg != -745 || c.tilt_r_ddeg != 750) return 8;
 
       wd::TelemetrySnapshot s;
       s.imu_ok = true; s.tof_valid = true; s.flow_valid = true;
@@ -130,7 +130,7 @@ def test_cpp_python_protocol_v3_binary_parity() -> None:
         for _t in range(20, 2021, 20):
             frames.append(pack_cmd_v3(seq, True, PicoMode.FLIGHT, 0, 0, 0, 0))
             seq = (seq + 1) & 0xFF
-        frames.append(pack_cmd_v3(seq, True, PicoMode.FLIGHT, 637, 642, -845, 850))
+        frames.append(pack_cmd_v3(seq, True, PicoMode.FLIGHT, 637, 642, -745, 750))  # Flight tilt limit is 75.0 deg
         expected_seq = seq
         stream = b"".join(frames)
         res = subprocess.run([str(bin_p)], input=stream, capture_output=True, check=True)
@@ -975,10 +975,10 @@ def test_pre_arm_takeoff_input_does_not_surge_on_active() -> None:
     tr.write = spy_write
 
     class _ScriptedPad:
-        def __init__(self, _dev: str = ""):
+        def __init__(self, _dev: str = "", *, hover_only: bool = False):
             pass
 
-        def poll(self) -> FlightCommandInput:
+        def poll(self, airborne: bool = False) -> FlightCommandInput:
             i = tick_idx[0]
             tick_idx[0] += 1
             if i in (0, 1):
@@ -1078,10 +1078,10 @@ def test_nogo_no_uncommanded_spin_at_35deg_tilt_and_cli_gate() -> None:
     mock_t.accel_mg = [0, int(round(1000 * math.sin(th))), int(round(1000 * math.cos(th)))]
 
     class _ArmPressPad:
-        def __init__(self, _dev: str):
+        def __init__(self, _dev: str, *, hover_only: bool = False):
             self.n = 0
 
-        def poll(self):
+        def poll(self, airborne: bool = False):
             self.n += 1
             return FlightCommandInput(req_arm_toggle=(self.n == 3))
 
@@ -1495,11 +1495,11 @@ def test_reaudit_cli_gates_flock_gamepad_cal_and_estimator_geometry() -> None:
     assert arm.observe(PicoPhase.LOCKED, interlock_closed=False) is True
     assert arm.requested is False
 
-    # 3. CLI evaluate_flight_arm_gate checks servos + 21.6 V minimum + interlock
+    # 3. CLI evaluate_flight_arm_gate checks servos + 22.4 V minimum + interlock
     base_tlm = PicoTelemetry(
         version=3, seq=1, mode=PicoMode.FLIGHT, phase=PicoPhase.IDLE, fault=PicoFault.OK,
         imu_ok=True, tof_valid=True, flow_valid=True, servo_l_ok=True, servo_r_ok=True,
-        interlock_closed=True, vbat_low=False, vbat_crit=False, vbat_v=22.2, tof_m=0.07,
+        interlock_closed=True, vbat_low=False, vbat_crit=False, vbat_v=22.5, tof_m=0.07,
         flow_vx_cms_at_1m=0.0, flow_vy_cms_at_1m=0.0, flow_quality=150,
         gyro_rad_s=(0.0, 0.0, 0.0), accel_mps2=(0.0, 0.0, 9.81),
         tilt_l_rad=0.0, tilt_r_rad=0.0, rx_time_s=10.0,
@@ -1507,7 +1507,7 @@ def test_reaudit_cli_gates_flock_gamepad_cal_and_estimator_geometry() -> None:
     from dataclasses import replace
     assert evaluate_flight_arm_gate(PicoMode.FLIGHT, base_tlm, tlm_fresh=True, killed=False, tof_recent=True)[0] is True
     assert evaluate_flight_arm_gate(PicoMode.FLIGHT, replace(base_tlm, servo_l_ok=False), tlm_fresh=True, killed=False, tof_recent=True)[0] is False
-    assert evaluate_flight_arm_gate(PicoMode.FLIGHT, replace(base_tlm, vbat_v=21.2), tlm_fresh=True, killed=False, tof_recent=True)[0] is False
+    assert evaluate_flight_arm_gate(PicoMode.FLIGHT, replace(base_tlm, vbat_v=22.3), tlm_fresh=True, killed=False, tof_recent=True)[0] is False
     assert evaluate_flight_arm_gate(PicoMode.FLIGHT, replace(base_tlm, interlock_closed=False), tlm_fresh=True, killed=False, tof_recent=True)[0] is False
     assert abs(quantize_flight_throttle_cap(0.94) - 0.90) < 1e-6
 
@@ -1603,10 +1603,10 @@ def test_reaudit_cli_gates_flock_gamepad_cal_and_estimator_geometry() -> None:
     class _QuietPad:
         disconnected = False
 
-        def __init__(self, _dev: str):
+        def __init__(self, _dev: str, *, hover_only: bool = False):
             pass
 
-        def poll(self):
+        def poll(self, airborne: bool = False):
             return FlightCommandInput()
 
         def close(self):

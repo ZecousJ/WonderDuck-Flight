@@ -672,7 +672,7 @@ class MockPicoTransport:
         self.imu_ok = True
         self.baro_ok = False
         self.baro_alt_mm = 0
-        self.vbat_mv = 22200
+        self.vbat_mv = 23400
         self.tof_mm = 112
         self.flow_vx = 0
         self.flow_vy = 0

@@ -740,7 +740,49 @@ static void testSpl06BaroAndUsbV4Telemetry() {
   assert((sum & 0xFFu) == 0xFFu);
 }
 
+// Failsafe pitch must settle with the late HX-08LCM pods (dead time + 30 ms lag) and carry the CG trim.
+static void testFailsafePitchStableWithServoDelay() {
+  for (int delay_ms : {20, 50, 60}) {
+    wd::Controller c;
+    wd::F405InnerLoop loop;
+    wd::TelemetrySnapshot s;
+    s.imu_ok = s.tof_valid = true;
+    s.vbat_mv = 21500;
+    s.tof_mm = 600;
+    c.phase = wd::Active;
+    c.mode = wd::Flight;
+    c.thr_l_pm = c.thr_r_pm = 700;
+    c.tilt_l_ddeg = c.tilt_r_ddeg = -20;
+    uint32_t us = 1000000;
+    for (int i = 0; i < 1600; ++i, us += 2500) loop.stepControl400Hz(c, s, us / 1000, 0.0025f);
+
+    const float trim = -20.0f / wd::F405InnerLoop::kRad2Ddeg;
+    float pitch = 0.0f, rate = 0.5f, tilt = trim, peak = 0.0f, late = 0.0f;
+    float line[64];
+    const int n = delay_ms * 2 / 5;
+    for (float &x : line) x = trim;
+    c.phase = wd::Failsafe;
+    c.failsafe_since_ms = us / 1000;
+    for (int i = 0; i < 1200; ++i, us += 2500) {
+      loop.qw = cosf(0.5f * pitch);
+      loop.qy = sinf(0.5f * pitch);
+      loop.gy_rad_s = rate;
+      const wd::InnerLoopOutput o = loop.stepControl400Hz(c, s, us / 1000, 0.0025f);
+      assert(!o.failsafe_landed);
+      const float cmd = line[i % n];
+      line[i % n] = 0.5f * (o.tilt_l_ddeg + o.tilt_r_ddeg) / wd::F405InnerLoop::kRad2Ddeg;
+      tilt += (cmd - tilt) * 0.0025f / 0.030f;
+      rate += 142.0f * (tilt - trim) * 0.0025f;  // m*g*h/Iyy
+      pitch += rate * 0.0025f;
+      peak = fmaxf(peak, fabsf(pitch));
+      if (i > 800) late = fmaxf(late, fabsf(pitch + trim));
+    }
+    assert(peak < 0.20f && late < 0.02f);
+  }
+}
+
 int main() {
+  testFailsafePitchStableWithServoDelay();
   testSpl06BaroAndUsbV4Telemetry();
   testUsbCdcFramingAndCoexistence();
   testBenchZeroAndTimeout();

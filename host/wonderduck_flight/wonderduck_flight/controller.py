@@ -60,6 +60,10 @@ MIN_FLIGHT_TWR = 1.05
 TOSS_SPOOL_S = 0.092  # Slow end of the project's 42–92 ms EDF response envelope.
 REFERENCE_LOSS_S = 3 * CTRL_DT
 LAUNCH_RANGE_LOSS_S = 0.24
+# Hover-only: the host still has attitude and height without optical flow, while the F405 has no flow either.
+# Ride through short dropouts level, then let the host land instead of stopping commands in midair.
+HOVER_FLOW_LOSS_LAND_S = 0.50
+HOVER_FLOW_COAST_TAU_S = 0.60  # fade-out of the inertial velocity estimate without flow updates
 
 
 @dataclass
@@ -1116,6 +1120,166 @@ class WonderDuckFlightController:
         out.joint_targets_14 = clamp_t7_v3_head_envelope_14(out.joint_targets_14)
         return out
 
+    def _hover_nav_state(self, st: FlightState) -> FlightState:
+        """State for the hover law: no delayed tilt readback, and no position chasing without optical flow."""
+        vel = st.vel_world
+        if st.flow_age_s >= REFERENCE_LOSS_S:
+            vel = vel.copy()
+            vel[:2] *= math.exp(-st.flow_age_s / HOVER_FLOW_COAST_TAU_S)
+            self.x, self.y = float(st.pos[0]), float(st.pos[1])
+        return replace(st, vel_world=vel, tilt_pos=self.cfg.ref[7:9].copy(), tilt_vel=np.zeros(2, dtype=np.float64))
+
+    def _hover_land_attitude(
+        self, st: FlightState, cmds: np.ndarray, flim: float, clr_now: float, touching: bool,
+    ) -> np.ndarray:
+        """Keep the AutoLand collective but fly the descent with the same attitude law as the hover.
+
+        The AutoLand LQR/actor attitude gains assume undelayed actuators. On the real servos (60-90 ms) they
+        oscillate, and switching gains on the down stick gave a 12 N left/right step in flight_20240618_065055.
+        """
+        px, py = float(st.pos[0]), float(st.pos[1])
+        hold = 0.25 * clip((clr_now - 0.03) / 0.05, 0.0, 1.0)  # release the hold point before the feet touch
+        self.x, self.y = clip(self.x, px - hold, px + hold), clip(self.y, py - hold, py + hold)
+        self.vx_air_cmd = self.vy_air_cmd = 0.0
+        self.z = float(st.pos[2])
+        self.braking = self.was_moving = False
+        base = flight_controls(
+            self.cfg, st, self.x, self.y, self.z, self.yaw, self.nominal_peak_thrust, flim,
+            wind_int=self.wind_int, observer=self.observer, weight=self.weight, available=2.0 * self.peak_thrust,
+        )
+        col = 0.5 * (float(cmds[0]) + float(cmds[1]))
+        diff = 0.5 * (float(base[0]) - float(base[1]))
+        out = np.array([col + diff, col - diff, base[2], base[3]], dtype=np.float64)
+        saturated = max(float(st.act[0]), float(st.act[1])) >= 0.96 * self.peak_thrust
+        return self._hover_stabilize(
+            st, out, flim, vx_ref=0.0, vy_ref=0.0, speed=0.0, yaw_rate=0.0,
+            clr_now=clr_now, touching=touching, saturated=saturated, landing=True,
+        )
+
+    def _hover_stabilize(
+        self, st: FlightState, cmds: np.ndarray, flim: float, *, vx_ref: float, vy_ref: float, speed: float,
+        yaw_rate: float, clr_now: float, touching: bool, saturated: bool, landing: bool = False,
+    ) -> np.ndarray:
+        """Delay-safe hover-only attitude law. `landing` keeps the collective already in `cmds`."""
+        z_now, vz, upright = float(st.pos[2]), float(st.vel_world[2]), float(st.rotmat[8])
+        exr_h, eyr_h, ezr_h = _axis_angle_error(st.quat, self.yaw)
+        tilt_mag_h = math.hypot(exr_h, eyr_h)
+        # Smoothly blend out gentle hover retune above 15-23 deg so large upsets keep full authority.
+        hover_w = clip((0.40 - tilt_mag_h) / 0.15, 0.0, 1.0)
+        cy_h, sy_h = math.cos(self.yaw), math.sin(self.yaw)
+        dx_raw_w = float(st.pos[0]) - self.x
+        dy_raw_w = float(st.pos[1]) - self.y
+        dx_b_raw = cy_h * dx_raw_w + sy_h * dy_raw_w
+        vx_b = cy_h * (float(st.vel_world[0]) - vx_ref) + sy_h * (float(st.vel_world[1]) - vy_ref)
+        vy_b = -sy_h * (float(st.vel_world[0]) - vx_ref) + cy_h * (float(st.vel_world[1]) - vy_ref)
+        if hover_w > 0.0:
+            K_diff = 0.5 * (self.cfg.gain[0] - self.cfg.gain[1])
+            dx_w = dx_raw_w + float(self.wind_int[0])
+            dy_w = dy_raw_w + float(self.wind_int[1])
+            dy_b = -sy_h * dx_w + cy_h * dy_w
+            act_diff = 0.5 * (float(st.act[0]) - float(st.act[1]))
+            col_u = 0.5 * (float(cmds[0]) + float(cmds[1]))
+            diff_u = 0.5 * (float(cmds[0]) - float(cmds[1]))
+            # Real-hardware 50 Hz USB transport delay (~50 ms) + fast XING2 2809 motor (~25 ms):
+            # Retune roll (Kp,Kd,Kact,Kxy) to (0.50,0.45,0.75,0.45) for <0.75 deg roll std & tight XY hold.
+            diff_adj = (
+                0.50 * float(K_diff[3]) * exr_h
+                + 0.55 * float(K_diff[11]) * float(st.omega_body[0])
+                + 0.25 * (float(K_diff[16]) - float(K_diff[17])) * act_diff
+                + 0.55 * (float(K_diff[9]) * vy_b + float(K_diff[1]) * dy_b)
+            )
+            diff_u = clip(diff_u + hover_w * diff_adj, -0.5 * self.peak_thrust, 0.5 * self.peak_thrust)
+            if self.tethered_max_z_m is not None and not landing:
+                # Restore crisp indoor tethered altitude stiffness & damping (K_z~20, K_vz~11.3) so liftoff
+                # arrests cleanly at tethered_max_z_m instead of coasting +8 cm into the tent ceiling.
+                col_u -= hover_w * (7.0 * (z_now - self.z) + 3.5 * (vz - speed))
+            col_u = clip(col_u, abs(diff_u), max(abs(diff_u), self.peak_thrust - abs(diff_u)))
+            cmds[0] = col_u + diff_u
+            cmds[1] = col_u - diff_u
+
+        # F405-coordinated 3-band Pitch+X compensator (DC boost + mid-band lead + HF roll-off):
+        # Replaces commit 1b4f711's 3-tick Smith predictor (which caused a 5.5 Hz pitch limit cycle
+        # starting on the bed at tof=20mm AND crushed DC pitch stiffness to 0.33, causing +12.6 deg
+        # nose-up stall). Pitch rate damping is handled solely by the zero-USB-delay F405 400 Hz
+        # inner loop (-42 ddeg/(rad/s), kd_host=0). On the host:
+        #   1) 52 ms 1st-order LPF (self.pt_lp) rolls off the ~2.5 Hz F405/servo resonance
+        #   2) 85 ms mid-band lead (-0.50*self.pt_obs) preserves phase margin under slow servos (tau_s=85 ms)
+        #   3) 0.52 s DC restoration (+0.78*self.pt_dc -> kp_dc=0.681, kx_dc=0.236) arrests aft-CoM /
+        #      thrust-bias backward drift.
+        # Verified damped across the full 63-corner pitch grid Gp=100..220 rad/s^2/rad x d_srv=20..60 ms
+        # (with 25 ms USB delay, including 12 s runs at 100/142/180/200/220 x 60 ms) AND slow-servo 3D
+        # (tau_s=85 ms, d_usb=40 ms, d_bus=20 ms: 13/14 clean cold and 13/14 warm+noisy).
+        lifted_height = (z_now - self.launch_height) if self.launch_height is not None else clr_now
+        airborne_xy = (lifted_height >= 0.035 or clr_now >= 0.04 or self.phase == "air") and (not touching)
+        if self.phase == "takeoff" and (not self.lift_seen or lifted_height < 0.025):
+            # Keep XY & slow pitch trim anchored while feet are still seated on bed/ground
+            self.x, self.y = float(st.pos[0]), float(st.pos[1])
+            dx_raw_w = dy_raw_w = dx_b_raw = 0.0
+            self.xy_int_w.fill(0.0)
+            self.pt_dc = 0.0
+        if airborne_xy and upright > 0.90 and abs(vx_ref) < 1e-4 and abs(vy_ref) < 1e-4 and not saturated and not self.air_move_brake:
+            self.xy_int_w[0] = clip(float(self.xy_int_w[0]) + dx_raw_w * CTRL_DT, -1.6, 1.6)
+            self.xy_int_w[1] = clip(float(self.xy_int_w[1]) + dy_raw_w * CTRL_DT, -1.6, 1.6)
+        elif upright <= 0.90 or saturated:
+            self.xy_int_w *= 0.90
+        xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
+        k_xi_dc = 0.10 / (1.0 + 0.50 - 0.78)
+        if (
+            self.enable_auto_trim
+            and not landing  # ground effect must not leak into the saved trim
+            and self.phase == "air"
+            and not touching
+            and upright > 0.94
+            and not saturated
+            and not self.air_move_brake
+            and abs(vx_ref) < 1e-4
+            and abs(vy_ref) < 1e-4
+            and abs(vx_b) < 0.30
+            and abs(dx_b_raw) < 0.35
+        ):
+            # Bumpless transfer of steady position integral into persistent hover_pitch_rad.
+            d_trim = clip((-k_xi_dc * xi_b) * 0.75 * CTRL_DT, -0.004, 0.004)
+            new_hp = clip(self.auto_trim.hover_pitch_rad + d_trim, -0.14, 0.14)
+            applied = new_hp - self.auto_trim.hover_pitch_rad
+            self.auto_trim.hover_pitch_rad = new_hp
+            d_xi = applied / k_xi_dc
+            self.xy_int_w[0] = clip(float(self.xy_int_w[0]) + cy_h * d_xi, -1.6, 1.6)
+            self.xy_int_w[1] = clip(float(self.xy_int_w[1]) + sy_h * d_xi, -1.6, 1.6)
+            xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
+
+        pt_raw = (
+            -(
+                0.17 * dx_b_raw
+                + 0.12 * vx_b
+                + 0.49 * eyr_h
+                + 0.10 * xi_b
+                + 0.50 * self.pt_obs
+            )
+            + 0.78 * self.pt_dc
+        )
+        alpha_lp = 1.0 - math.exp(-CTRL_DT / 0.052)
+        self.pt_lp += alpha_lp * (pt_raw - self.pt_lp)
+        pt_fb = clip(self.pt_lp, -0.45, 0.45)
+        pt_trim = self.auto_trim.hover_pitch_rad if self.enable_auto_trim else 0.0
+        # Keep the delay-safe hover pitch law active across the full indoor tilt envelope
+        # (never blend back into the unretuned zero-delay LQR pitch gain at 15 deg tilt!).
+        pt_u = clip(pt_fb + pt_trim, -0.45, 0.45)
+        # Measured real yaw plant is G_yaw=-215 rad/s^2/rad with 80-100 ms HX-08LCM bus lag:
+        # Delay-robust linear PD + zero-delay servo observer (Kp=0.063, Kd=0.042, Kobs=0.30).
+        yt_obs = 0.5 * (float(self.tilt_obs[0]) - float(self.tilt_obs[1]))
+        wz_err_h = float(st.omega_body[2]) - yaw_rate
+        yt_u = clip(0.063 * ezr_h + 0.042 * wz_err_h - 0.30 * yt_obs, -0.30, 0.30)
+        cmds[2] = clip(pt_u + yt_u, -flim, flim)
+        cmds[3] = clip(pt_u - yt_u, -flim, flim)
+        alpha_pt = 1.0 - math.exp(-CTRL_DT / 0.085)
+        alpha_dc = 1.0 - math.exp(-CTRL_DT / 0.52)
+        self.pt_obs += alpha_pt * (pt_fb - self.pt_obs)
+        self.pt_dc += alpha_dc * (pt_fb - self.pt_dc)
+        self.pt_pipe = [pt_fb, self.pt_pipe[0], self.pt_pipe[1]]
+        alpha_t = 1.0 - math.exp(-CTRL_DT / 0.055)
+        self.tilt_obs += alpha_t * (cmds[2:4] - self.tilt_obs)
+        return cmds
+
     def _step_unclamped(
         self,
         st: FlightState,
@@ -1215,7 +1379,8 @@ class WonderDuckFlightController:
         # the same lift reserve used at takeoff, even with a reduced PWM cap.
         if self.vbat_crit_ticks >= 5:
             self.vbat_forced_land = True
-        if powered and (self.low_margin_ticks >= 5 or st.tilt_fault or st.flow_age_s >= REFERENCE_LOSS_S or cmd.req_fault_autoland):
+        flow_loss_s = HOVER_FLOW_LOSS_LAND_S if self.hover_only else REFERENCE_LOSS_S
+        if powered and (self.low_margin_ticks >= 5 or st.tilt_fault or st.flow_age_s >= flow_loss_s or cmd.req_fault_autoland):
             self.fault_forced_land = True
         if self.phase == "ground" and self.sw_active and st.range_age_s >= REFERENCE_LOSS_S:
             self.fault_forced_land = True
@@ -1548,7 +1713,10 @@ class WonderDuckFlightController:
                 return self._finish_landing(st, joints_14, joint_vel_14, cmd)
         awaiting_lift = self.phase == "takeoff" and not self.lift_seen and stationary
         lost_range = st.range_age_s >= (LAUNCH_RANGE_LOSS_S if awaiting_lift else REFERENCE_LOSS_S)
-        lost_flow = st.flow_age_s >= REFERENCE_LOSS_S and self.phase == "air" and not self.toss_braking
+        lost_flow = (
+            not self.hover_only
+            and st.flow_age_s >= REFERENCE_LOSS_S and self.phase == "air" and not self.toss_braking
+        )
         if self.fc_handoff or ((lost_range or lost_flow) and upright > 0.52):
             self.fc_handoff = True
             self.fault_forced_land = True
@@ -1897,7 +2065,7 @@ class WonderDuckFlightController:
             elif clr_al > 0.26:
                 self.auto_land_flare_ticks = 0
             max_flare_al = 0.68 if self.auto_land_flare_ticks >= 55 else (0.46 if self.auto_land_flare_ticks >= 26 else 0.30)
-            if not forced_land and clr_al < 0.24:
+            if (not forced_land or self.hover_only) and clr_al < 0.24:
                 vz_now = float(st.vel_world[2])
                 if clr_al < 0.026 and upright > 0.92 and vz_now > -0.16:
                     # Gentle final-2.6cm ground-effect cut-in: bleed lift just below 1.0g before foot contact (zero bounce, zero slam!)
@@ -1910,16 +2078,21 @@ class WonderDuckFlightController:
                 self.auto_land_ge_trim = 0.0
             self.wb_limb_delta_14 *= 0.80
             self.wb_prev_flight_18.fill(0.0)
+            st_land = self._hover_nav_state(st) if self.hover_only else st
             cmds = autoland_controls(
-                self.cfg, st, land_yaw, self.peak_thrust, flim,
+                self.cfg, st_land, land_yaw, self.peak_thrust, flim,
                 clr_al, self.weight,
                 self.auto_land_anchor if self.auto_land else None,
                 observer=None if forced_land else self.observer,
                 nominal_peak=self.nominal_peak_thrust,
-                forced=forced_land,
-                max_flare_vxy=max_flare_al,
+                # Hover-only descends with the gentle profile even when forced, and a forced landing never
+                # climbs again to bleed off drift.
+                forced=forced_land and not self.hover_only,
+                max_flare_vxy=math.inf if (forced_land and self.hover_only) else max_flare_al,
                 col_offset=self.auto_land_ge_trim,
             )
+            if self.hover_only:
+                cmds = self._hover_land_attitude(st_land, cmds, flim, clr_now, touching)
             cmds = self._apply_auto_trim(cmds, flim)
             self._last_air_tilt[:] = cmds[2:4]
             return StepOutput(
@@ -2196,11 +2369,7 @@ class WonderDuckFlightController:
         # (-K_pt[tL,tR] = +0.378*pt_meas, -K_yt[tL,tR] = +0.634*yt_meas) with a zero-delay internal
         # tilt observer lead compensator (mirroring SpoolObserver on roll) and avoid double-damping
         # pitch rate on top of the F405 400 Hz inner loop (-42 ddeg/(rad/s)).
-        st_ctrl = (
-            replace(st, tilt_pos=self.cfg.ref[7:9].copy(), tilt_vel=np.zeros(2, dtype=np.float64))
-            if self.hover_only
-            else st
-        )
+        st_ctrl = self._hover_nav_state(st) if self.hover_only else st
         cmds = flight_controls(
             self.cfg, st_ctrl, self.x, self.y, self.z, self.yaw, self.nominal_peak_thrust, flim,
             vx=vx_ref, vy=vy_ref, speed=speed, yaw_rate=yaw_rate_max * cmd.wz_twist, wind_int=self.wind_int,
@@ -2210,121 +2379,10 @@ class WonderDuckFlightController:
             wb_rotor_delta=wb_rotor_delta,
         )
         if self.hover_only:
-            exr_h, eyr_h, ezr_h = _axis_angle_error(st.quat, self.yaw)
-            tilt_mag_h = math.hypot(exr_h, eyr_h)
-            # Smoothly blend out gentle hover retune above 15-23 deg so large upsets keep full authority.
-            hover_w = clip((0.40 - tilt_mag_h) / 0.15, 0.0, 1.0)
-            cy_h, sy_h = math.cos(self.yaw), math.sin(self.yaw)
-            dx_raw_w = float(st.pos[0]) - self.x
-            dy_raw_w = float(st.pos[1]) - self.y
-            dx_b_raw = cy_h * dx_raw_w + sy_h * dy_raw_w
-            vx_b = cy_h * (float(st.vel_world[0]) - vx_ref) + sy_h * (float(st.vel_world[1]) - vy_ref)
-            vy_b = -sy_h * (float(st.vel_world[0]) - vx_ref) + cy_h * (float(st.vel_world[1]) - vy_ref)
-            if hover_w > 0.0:
-                K_diff = 0.5 * (self.cfg.gain[0] - self.cfg.gain[1])
-                dx_w = dx_raw_w + float(self.wind_int[0])
-                dy_w = dy_raw_w + float(self.wind_int[1])
-                dy_b = -sy_h * dx_w + cy_h * dy_w
-                act_diff = 0.5 * (float(st.act[0]) - float(st.act[1]))
-                col_u = 0.5 * (float(cmds[0]) + float(cmds[1]))
-                diff_u = 0.5 * (float(cmds[0]) - float(cmds[1]))
-                # Real-hardware 50 Hz USB transport delay (~50 ms) + fast XING2 2809 motor (~25 ms):
-                # Retune roll (Kp,Kd,Kact,Kxy) to (0.50,0.45,0.75,0.45) for <0.75 deg roll std & tight XY hold.
-                diff_adj = (
-                    0.50 * float(K_diff[3]) * exr_h
-                    + 0.55 * float(K_diff[11]) * float(st.omega_body[0])
-                    + 0.25 * (float(K_diff[16]) - float(K_diff[17])) * act_diff
-                    + 0.55 * (float(K_diff[9]) * vy_b + float(K_diff[1]) * dy_b)
-                )
-                diff_u = clip(diff_u + hover_w * diff_adj, -0.5 * self.peak_thrust, 0.5 * self.peak_thrust)
-                if self.tethered_max_z_m is not None:
-                    # Restore crisp indoor tethered altitude stiffness & damping (K_z~20, K_vz~11.3) so liftoff
-                    # arrests cleanly at tethered_max_z_m instead of coasting +8 cm into the tent ceiling.
-                    col_u -= hover_w * (7.0 * (z_now - self.z) + 3.5 * (vz - speed))
-                col_u = clip(col_u, abs(diff_u), max(abs(diff_u), self.peak_thrust - abs(diff_u)))
-                cmds[0] = col_u + diff_u
-                cmds[1] = col_u - diff_u
-
-            # F405-coordinated 3-band Pitch+X compensator (DC boost + mid-band lead + HF roll-off):
-            # Replaces commit 1b4f711's 3-tick Smith predictor (which caused a 5.5 Hz pitch limit cycle
-            # starting on the bed at tof=20mm AND crushed DC pitch stiffness to 0.33, causing +12.6 deg
-            # nose-up stall). Pitch rate damping is handled solely by the zero-USB-delay F405 400 Hz
-            # inner loop (-42 ddeg/(rad/s), kd_host=0). On the host:
-            #   1) 52 ms 1st-order LPF (self.pt_lp) rolls off the ~2.5 Hz F405/servo resonance
-            #   2) 85 ms mid-band lead (-0.50*self.pt_obs) preserves phase margin under slow servos (tau_s=85 ms)
-            #   3) 0.52 s DC restoration (+0.78*self.pt_dc -> kp_dc=0.681, kx_dc=0.236) arrests aft-CoM /
-            #      thrust-bias backward drift.
-            # Verified damped across the full 63-corner pitch grid Gp=100..220 rad/s^2/rad x d_srv=20..60 ms
-            # (with 25 ms USB delay, including 12 s runs at 100/142/180/200/220 x 60 ms) AND slow-servo 3D
-            # (tau_s=85 ms, d_usb=40 ms, d_bus=20 ms: 13/14 clean cold and 13/14 warm+noisy).
-            lifted_height = (z_now - self.launch_height) if self.launch_height is not None else clr_now
-            airborne_xy = (lifted_height >= 0.035 or clr_now >= 0.04 or self.phase == "air") and (not touching)
-            if self.phase == "takeoff" and (not self.lift_seen or lifted_height < 0.025):
-                # Keep XY & slow pitch trim anchored while feet are still seated on bed/ground
-                self.x, self.y = float(st.pos[0]), float(st.pos[1])
-                dx_raw_w = dy_raw_w = dx_b_raw = 0.0
-                self.xy_int_w.fill(0.0)
-                self.pt_dc = 0.0
-            if airborne_xy and upright > 0.90 and abs(vx_ref) < 1e-4 and abs(vy_ref) < 1e-4 and not saturated and not self.air_move_brake:
-                self.xy_int_w[0] = clip(float(self.xy_int_w[0]) + dx_raw_w * CTRL_DT, -1.6, 1.6)
-                self.xy_int_w[1] = clip(float(self.xy_int_w[1]) + dy_raw_w * CTRL_DT, -1.6, 1.6)
-            elif upright <= 0.90 or saturated:
-                self.xy_int_w *= 0.90
-            xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
-            k_xi_dc = 0.10 / (1.0 + 0.50 - 0.78)
-            if (
-                self.enable_auto_trim
-                and self.phase == "air"
-                and not touching
-                and upright > 0.94
-                and not saturated
-                and not self.air_move_brake
-                and abs(vx_ref) < 1e-4
-                and abs(vy_ref) < 1e-4
-                and abs(vx_b) < 0.30
-                and abs(dx_b_raw) < 0.35
-            ):
-                # Bumpless transfer of steady position integral into persistent hover_pitch_rad.
-                d_trim = clip((-k_xi_dc * xi_b) * 0.75 * CTRL_DT, -0.004, 0.004)
-                new_hp = clip(self.auto_trim.hover_pitch_rad + d_trim, -0.14, 0.14)
-                applied = new_hp - self.auto_trim.hover_pitch_rad
-                self.auto_trim.hover_pitch_rad = new_hp
-                d_xi = applied / k_xi_dc
-                self.xy_int_w[0] = clip(float(self.xy_int_w[0]) + cy_h * d_xi, -1.6, 1.6)
-                self.xy_int_w[1] = clip(float(self.xy_int_w[1]) + sy_h * d_xi, -1.6, 1.6)
-                xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
-
-            pt_raw = (
-                -(
-                    0.17 * dx_b_raw
-                    + 0.12 * vx_b
-                    + 0.49 * eyr_h
-                    + 0.10 * xi_b
-                    + 0.50 * self.pt_obs
-                )
-                + 0.78 * self.pt_dc
+            cmds = self._hover_stabilize(
+                st_ctrl, cmds, flim, vx_ref=vx_ref, vy_ref=vy_ref, speed=speed,
+                yaw_rate=yaw_rate_max * cmd.wz_twist, clr_now=clr_now, touching=touching, saturated=saturated,
             )
-            alpha_lp = 1.0 - math.exp(-CTRL_DT / 0.052)
-            self.pt_lp += alpha_lp * (pt_raw - self.pt_lp)
-            pt_fb = clip(self.pt_lp, -0.45, 0.45)
-            pt_trim = self.auto_trim.hover_pitch_rad if self.enable_auto_trim else 0.0
-            # Keep the delay-safe hover pitch law active across the full indoor tilt envelope
-            # (never blend back into the unretuned zero-delay LQR pitch gain at 15 deg tilt!).
-            pt_u = clip(pt_fb + pt_trim, -0.45, 0.45)
-            # Measured real yaw plant is G_yaw=-215 rad/s^2/rad with 80-100 ms HX-08LCM bus lag:
-            # Delay-robust linear PD + zero-delay servo observer (Kp=0.063, Kd=0.042, Kobs=0.30).
-            yt_obs = 0.5 * (float(self.tilt_obs[0]) - float(self.tilt_obs[1]))
-            wz_err_h = float(st.omega_body[2]) - yaw_rate_max * cmd.wz_twist
-            yt_u = clip(0.063 * ezr_h + 0.042 * wz_err_h - 0.30 * yt_obs, -0.30, 0.30)
-            cmds[2] = clip(pt_u + yt_u, -flim, flim)
-            cmds[3] = clip(pt_u - yt_u, -flim, flim)
-            alpha_pt = 1.0 - math.exp(-CTRL_DT / 0.085)
-            alpha_dc = 1.0 - math.exp(-CTRL_DT / 0.52)
-            self.pt_obs += alpha_pt * (pt_fb - self.pt_obs)
-            self.pt_dc += alpha_dc * (pt_fb - self.pt_dc)
-            self.pt_pipe = [pt_fb, self.pt_pipe[0], self.pt_pipe[1]]
-            alpha_t = 1.0 - math.exp(-CTRL_DT / 0.055)
-            self.tilt_obs += alpha_t * (cmds[2:4] - self.tilt_obs)
         cmds = self._apply_auto_trim(cmds, flim)
         # Continuous predictive tethered ceiling backstop (zero step discontinuity when descending):
         # 1) Predictive climb braking before crossing tethered_max_z_m arrests takeoff overshoot.

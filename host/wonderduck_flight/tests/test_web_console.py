@@ -536,11 +536,11 @@ def test_reaudit_duplicate_arm_countdown_gate_and_autotrim_lock(tmp_path: Path, 
         rt.step_once()
         assert rt.set_mode("FLIGHT")[0] == 200
 
-        # 21.2 V (< 21.6 V MIN_FLIGHT_VBAT_V) rejected; 21.8 V accepted
-        mock.vbat_mv = 21200
+        # 22.2 V (< 22.4 V MIN_FLIGHT_VBAT_V) rejected; 22.6 V accepted
+        mock.vbat_mv = 22200
         rt.step_once()
         assert rt.arm_request("c1")[0] == 409
-        mock.vbat_mv = 21800
+        mock.vbat_mv = 22600
         rt.step_once()
 
         # Max throttle quantization: 0.94 -> 0.90
@@ -548,7 +548,7 @@ def test_reaudit_duplicate_arm_countdown_gate_and_autotrim_lock(tmp_path: Path, 
         assert code_c == 200 and abs(res_c["max_throttle"] - 0.90) < 1e-6
         assert abs(rt.max_throttle - 0.90) < 1e-6
 
-        # 21.8 V passes the voltage check, but a 70% cap on the 2.15 kg T7 v3 (TWR < 1.05) cannot sustain the required reserve.
+        # 22.6 V passes the voltage check, but a 70% cap on the 2.15 kg T7 v3 (TWR < 1.05) cannot sustain the required reserve.
         assert rt.update_config({"max_throttle": 0.70})[0] == 200
         code, result = rt.arm_request("c1")
         assert code == 409 and "推重比" in result["error"]
@@ -570,7 +570,7 @@ def test_reaudit_duplicate_arm_countdown_gate_and_autotrim_lock(tmp_path: Path, 
         rt.step_once()
         assert rt.arm.requested is False
 
-        # Restore ToF, arm to ACTIVE, then drop VBAT below 21.6V before takeoff -> trigger_takeoff rejected & disarms!
+        # Restore ToF, arm to ACTIVE, then drop VBAT below 22.4 V before takeoff -> trigger_takeoff rejected & disarms!
         mock.tof_mm = 70
         rt.step_once()
         assert rt.arm_request("c1")[0] == 200

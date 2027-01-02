@@ -73,6 +73,15 @@ class F405InnerLoop {
   static constexpr float kYawSpinupFfGain = 0.0f;
   static constexpr float kSpoolTauS = 0.06f;  // first-order EDF spool model used for the FF derivative
 
+  // Failsafe attitude gains, output in ddeg of tilt. The HX-08LCM pods answer 50-90 ms late, so the
+  // crossover has to stay near 12 rad/s; the previous 650/130 pitch PD crossed at ~34 rad/s and diverged.
+  static constexpr float kFsPitchKp = 170.0f;  // per rad
+  static constexpr float kFsPitchKd = 45.0f;   // per rad/s
+  static constexpr float kFsYawKd = 24.0f;     // per rad/s
+  // With the softer stiffness the CG offset is carried by the host's recent mean tilt, not by pitch error.
+  static constexpr float kFsTrimTauS = 0.8f;
+  static constexpr float kFsTrimMaxDdeg = 60.0f;
+
   // Filtered IMU state in body FLU frame
   float gx_rad_s = 0.0f, gy_rad_s = 0.0f, gz_rad_s = 0.0f;
   float ax_g = 0.0f, ay_g = 0.0f, az_g = 1.0f;
@@ -96,6 +105,7 @@ class F405InnerLoop {
     prev_col_pm_ = 0.0f;
     spool_col_pm_ = 0.0f;
     fs_col_start_pm_ = 0.0f;
+    pitch_trim_ddeg_ = 0.0f;
     fs_active_ = false;
     airborne_ = false;
     airborne_col_pm_ = 0.0f;
@@ -215,6 +225,7 @@ class F405InnerLoop {
       airborne_col_pm_ = 0.0f;
       prev_col_pm_ = 0.0f;
       spool_col_pm_ = 0.0f;
+      pitch_trim_ddeg_ = 0.0f;
       return out;
     }
 
@@ -256,6 +267,14 @@ class F405InnerLoop {
       const float diff_cmd = 0.5f * static_cast<float>(ctrl.thr_l_pm - ctrl.thr_r_pm);
       const float pt_cmd = 0.5f * static_cast<float>(ctrl.tilt_l_ddeg + ctrl.tilt_r_ddeg);
       const float yt_cmd = 0.5f * static_cast<float>(ctrl.tilt_l_ddeg - ctrl.tilt_r_ddeg);
+
+      // Equilibrium tilt for Failsafe. Learn only in confirmed free flight, outside large manoeuvres.
+      if (!airborne_) {
+        pitch_trim_ddeg_ = 0.0f;
+      } else if (above_ground) {
+        pitch_trim_ddeg_ += (1.0f - expf(-(dt_s > 0.0f ? dt_s : 0.0f) / kFsTrimTauS)) *
+                            (clampF(pt_cmd, -kFsTrimMaxDdeg, kFsTrimMaxDdeg) - pitch_trim_ddeg_);
+      }
 
       // Fast 400 Hz rate-damping inner stabilizer ONLY when ducts are producing meaningful lift (>15%).
       // Bounded authority so it augments (never fights) the 50 Hz RL/LQR outer loop, including flips!
@@ -341,8 +360,10 @@ class F405InnerLoop {
     const float fs_max_diff = clampF(0.5f * static_cast<float>(cap_pm), 0.0f, 220.0f);
     const float diff = clampF(-(260.0f * roll + 55.0f * gx_rad_s), -fs_max_diff, fs_max_diff);
     const float col = clampF(col_des, fabsf(diff), static_cast<float>(cap_pm) - fabsf(diff));
-    const float pt = clampF(-(650.0f * pitch + 130.0f * gy_rad_s), -450.0f, 450.0f);
-    const float yt = clampF(45.0f * gz_rad_s, -150.0f, 150.0f);
+    // Level thrust means body pitch = -trim, so the trimmed pods push straight up.
+    const float pitch_err = pitch + pitch_trim_ddeg_ / kRad2Ddeg;
+    const float pt = clampF(pitch_trim_ddeg_ - (kFsPitchKp * pitch_err + kFsPitchKd * gy_rad_s), -450.0f, 450.0f);
+    const float yt = clampF(kFsYawKd * gz_rad_s, -150.0f, 150.0f);
 
     out.thr_l_pm = clampU16(col + diff, cap_pm);
     out.thr_r_pm = clampU16(col - diff, cap_pm);
@@ -400,6 +421,7 @@ class F405InnerLoop {
   float prev_col_pm_ = 0.0f;
   float spool_col_pm_ = 0.0f;
   float fs_col_start_pm_ = 0.0f;
+  float pitch_trim_ddeg_ = 0.0f;
   bool fs_active_ = false;
   bool airborne_ = false;
   float airborne_col_pm_ = 0.0f;

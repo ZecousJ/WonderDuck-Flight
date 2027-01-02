@@ -297,45 +297,14 @@ def test_t7_v3_head_envelope_limits_and_hardware_clamp() -> None:
     np.testing.assert_allclose(clamp_t7_v3_head_envelope_15(HOME_POSE_15), HOME_POSE_15, atol=1e-12)
 
 
-def test_t7_v3_defaults_loaded_from_airframe_and_thrust_cal() -> None:
-    """Host runtime defaults to Twin-7 PETG v3 (2.439 kg, 0.055 s tau, XING2 2809 LUT)."""
-    from wonderduck_flight.cli import build_parser
-    from wonderduck_flight.constants import TWIN7_FLIGHT_CAP_N, TWIN7_ROBOT_MASS_KG, TWIN7_THRUST_TAU_S, load_airframe_defaults
-    from wonderduck_flight.controller import WonderDuckFlightController
-    from wonderduck_flight.web_console import FlightWebRuntime, WebConsoleConfig
-
-    airframe = json.loads((RELEASE_DIR / "airframe.json").read_text(encoding="utf-8"))
-    assert airframe["variant"] == "T7-PETG-v3-21700"
-    assert abs(airframe["petg_mass_kg"] - TWIN7_ROBOT_MASS_KG) < 1e-6
-
-    m, p, tau = load_airframe_defaults(RELEASE_DIR)
-    assert abs(m - TWIN7_ROBOT_MASS_KG) < 1e-6
-    assert abs(p - TWIN7_FLIGHT_CAP_N) < 1e-6
-    assert abs(tau - TWIN7_THRUST_TAU_S) < 1e-9
-
-    ctrl = WonderDuckFlightController(RELEASE_DIR, load_ground_onnx=False)
-    assert abs(ctrl.mass - TWIN7_ROBOT_MASS_KG) < 1e-6
-    assert abs(ctrl.nominal_peak_thrust - TWIN7_FLIGHT_CAP_N) < 1e-6
-
-    parser = build_parser()
-    run_args = parser.parse_args(["run", "--assets", str(RELEASE_DIR), "--sim"])
-    assert run_args.mass_kg is None
-    web_args = parser.parse_args(["web", "--assets", str(RELEASE_DIR), "--sim"])
-    assert web_args.mass_kg is None
-
-    rt = FlightWebRuntime(WebConsoleConfig(assets_dir=RELEASE_DIR, sim=True))
-    assert abs(rt.controller.mass - TWIN7_ROBOT_MASS_KG) < 1e-6
-    assert abs(rt.spool.tau_s - TWIN7_THRUST_TAU_S) < 1e-9
-    assert abs(rt.cal.nominal_vbat_v - 23.56) < 1e-6
-    rt.pico.close()
-
-
 def test_twin7_release_physics_and_eso_consistency() -> None:
     raw = _load_release_policy()
     eso = json.loads((RELEASE_DIR / "eso-wave.json").read_text(encoding="utf-8"))
     cal = json.loads((RELEASE_DIR / "thrust_cal.json").read_text(encoding="utf-8"))
-    # PETG mass = 2.518608 kg -> weight = 24.70754 N
-    assert abs(sum(raw["trim"][:2]) - 24.7075489) < 1e-3
+    # The policy trim must carry the measured all-up weight: 2.15 kg -> 21.0915 N
+    airframe = json.loads((RELEASE_DIR / "airframe.json").read_text(encoding="utf-8"))
+    assert abs(airframe["petg_mass_kg"] - 2.15) < 1e-9
+    assert abs(sum(raw["trim"][:2]) - airframe["petg_mass_kg"] * 9.81) < 1e-3
     assert abs(cal["thrust_l_n"][-1] - 20.52252) < 1e-3
     assert abs(cal["thrust_r_n"][-1] - 20.52252) < 1e-3
     assert abs(eso["comX"] - (-0.0506029569)) < 1e-5
@@ -508,23 +477,24 @@ def test_t7_v3_head_envelope_limits_and_hardware_clamp() -> None:
 
 
 def test_t7_v3_defaults_loaded_from_airframe_and_thrust_cal() -> None:
-    """Host runtime defaults to Twin-7 PETG v3 (2.439 kg, 0.055 s tau, XING2 2809 LUT)."""
+    """Host runtime takes the measured mass and spool lag from airframe.json, not the CAD fallback constants."""
     from wonderduck_flight.cli import build_parser
-    from wonderduck_flight.constants import TWIN7_FLIGHT_CAP_N, TWIN7_ROBOT_MASS_KG, TWIN7_THRUST_TAU_S, load_airframe_defaults
+    from wonderduck_flight.constants import TWIN7_FLIGHT_CAP_N, load_airframe_defaults
     from wonderduck_flight.controller import WonderDuckFlightController
     from wonderduck_flight.web_console import FlightWebRuntime, WebConsoleConfig
 
     airframe = json.loads((RELEASE_DIR / "airframe.json").read_text(encoding="utf-8"))
-    assert airframe["variant"] == "T7-PETG-v3-21700"
-    assert abs(airframe["petg_mass_kg"] - TWIN7_ROBOT_MASS_KG) < 1e-6
+    assert airframe["variant"] == "T7-PETG-v3-21700-real2150g-sysid20270101"
+    mass, spool_tau = airframe["petg_mass_kg"], airframe["spool_tau_s"]
+    assert abs(mass - 2.15) < 1e-9 and abs(spool_tau - 0.042) < 1e-9
 
     m, p, tau = load_airframe_defaults(RELEASE_DIR)
-    assert abs(m - TWIN7_ROBOT_MASS_KG) < 1e-6
+    assert abs(m - mass) < 1e-6
     assert abs(p - TWIN7_FLIGHT_CAP_N) < 1e-6
-    assert abs(tau - TWIN7_THRUST_TAU_S) < 1e-9
+    assert abs(tau - spool_tau) < 1e-9
 
     ctrl = WonderDuckFlightController(RELEASE_DIR, load_ground_onnx=False)
-    assert abs(ctrl.mass - TWIN7_ROBOT_MASS_KG) < 1e-6
+    assert abs(ctrl.mass - mass) < 1e-6
     assert abs(ctrl.nominal_peak_thrust - TWIN7_FLIGHT_CAP_N) < 1e-6
 
     parser = build_parser()
@@ -534,7 +504,7 @@ def test_t7_v3_defaults_loaded_from_airframe_and_thrust_cal() -> None:
     assert web_args.mass_kg is None
 
     rt = FlightWebRuntime(WebConsoleConfig(assets_dir=RELEASE_DIR, sim=True))
-    assert abs(rt.controller.mass - TWIN7_ROBOT_MASS_KG) < 1e-6
-    assert abs(rt.spool.tau_s - TWIN7_THRUST_TAU_S) < 1e-9
+    assert abs(rt.controller.mass - mass) < 1e-6
+    assert abs(rt.spool.tau_s - spool_tau) < 1e-9
     assert abs(rt.cal.nominal_vbat_v - 23.56) < 1e-6
     rt.pico.close()

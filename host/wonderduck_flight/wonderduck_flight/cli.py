@@ -303,7 +303,7 @@ def evaluate_flight_arm_gate(
         if (require_center or not allow_no_vbat) and (tlm.vbat_v < min_vbat_v or tlm.vbat_crit):
             return (
                 False,
-                f"Refusing Flight arm: 6S battery too low ({tlm.vbat_v:.2f}V < {min_vbat_v:.1f}V; require >= 3.60 V/cell).",
+                f"Refusing Flight arm: 6S battery too low ({tlm.vbat_v:.2f}V < {min_vbat_v:.1f}V; require >= {min_vbat_v / 6:.2f} V/cell).",
             )
         if twr is not None and twr < MIN_FLIGHT_TWR:
             return False, f"Available thrust at the current cap is insufficient (TWR {twr:.3f} < {MIN_FLIGHT_TWR:.2f})."
