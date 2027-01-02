@@ -464,7 +464,12 @@ class WonderDuckFlightController:
         self.yaw = yaw_of(st.quat)
         self.phase = "takeoff" if launch else "air"
         self.takeoff_started_at = self.sim_time
-        self.launch_height = self.z if launch and abs(self.z - TRUNK_TO_FOOT_Z_M) <= 0.022 and abs(st.vel_world[2]) < 0.16 else None
+        home_ok = (
+            (0.035 <= self.z <= TRUNK_TO_FOOT_Z_M + 0.022)
+            if self.hover_only
+            else (abs(self.z - TRUNK_TO_FOOT_Z_M) <= 0.022)
+        )
+        self.launch_height = self.z if launch and home_ok and abs(st.vel_world[2]) < 0.16 else None
         self.lift_seen = not launch
         self.takeoff_z = max(self.z + 0.28, 0.40)
         if self.tethered_max_z_m is not None:
@@ -1562,7 +1567,12 @@ class WonderDuckFlightController:
 
         if self.hop_save_ticks > 0:
             self.hop_save_ticks -= 1
-        touching = st.range_age_s == 0.0 and (clr_now < 0.020 if grounded_hint is None else bool(grounded_hint))
+        eff_clr = (
+            max(0.0, float(st.pos[2]) - self.launch_height)
+            if (self.hover_only and self.phase == "takeoff" and self.launch_height is not None)
+            else clr_now
+        )
+        touching = st.range_age_s == 0.0 and (eff_clr < 0.020 if grounded_hint is None else bool(grounded_hint))
 
         # Audit #3: Takeoff cancellation & blocked-liftoff timeout (never stay pegged at 95% on ground!)
         if self.phase == "takeoff":
@@ -1935,7 +1945,7 @@ class WonderDuckFlightController:
                     if headroom < 0.04:
                         at_ceiling = True
             elif z_now > z_cap + 0.015:
-                speed = min(speed, clip(2.2 * headroom, -0.35, 0.0))
+                speed = min(speed, clip(-2.2 * (z_now - (z_cap + 0.015)), -0.35, 0.0))
                 at_ceiling = True
 
         if speed < 0.0:
@@ -2230,15 +2240,17 @@ class WonderDuckFlightController:
                 cmds[0] = col_u + diff_u
                 cmds[1] = col_u - diff_u
 
-            # F405-coordinated Pitch+X lead-lag PI observer (E1_55):
+            # F405-coordinated Pitch+X lead-lag PI observer (T1_46_04):
             # Replaces commit 1b4f711's 3-tick Smith predictor (which caused a 5.5 Hz pitch limit cycle
             # starting on the bed at tof=20mm AND crushed DC pitch stiffness to 0.33, causing +12.6 deg
-            # nose-up stall). Fast 55 ms lead (-0.28*pt_obs) preserves 5.5 Hz phase margin alongside the
-            # F405 400 Hz inner loop (-42 ddeg/(rad/s)), while slow 0.65 s DC restoration (+0.45*pt_dc,
-            # 96% attenuated at 5.5 Hz) restores DC pitch/X gain (kp_dc=0.58 vs 0.35 in c54110f) to
-            # arrest aft-CoM / thrust-bias backward drift across both 6-DoF MuJoCo and real-HW envelopes.
-            airborne_xy = (clr_now >= 0.04 or self.phase == "air") and (not touching)
-            if self.phase == "takeoff" and (not self.lift_seen or clr_now < 0.025):
+            # nose-up stall). Coordinating minimal host rate damping (kd_host=0.004) with the zero-USB-delay
+            # F405 400 Hz inner loop (-42 ddeg/(rad/s)) plus 55 ms fast lead (-0.34*pt_obs) keeps wide phase
+            # margin up to Gp=220 rad/s^2/rad and 60 ms servo dead-time, while slow 0.65 s DC restoration
+            # (+0.52*pt_dc, 96% attenuated at 5.5 Hz) restores DC pitch/X stiffness (kp_dc=0.56 vs 0.35 in
+            # c54110f) to arrest aft-CoM / thrust-bias backward drift across MuJoCo and real-HW envelopes.
+            lifted_height = (z_now - self.launch_height) if self.launch_height is not None else clr_now
+            airborne_xy = (lifted_height >= 0.035 or clr_now >= 0.04 or self.phase == "air") and (not touching)
+            if self.phase == "takeoff" and (not self.lift_seen or lifted_height < 0.025):
                 # Keep XY & slow pitch trim anchored while feet are still seated on bed/ground
                 self.x, self.y = float(st.pos[0]), float(st.pos[1])
                 dx_raw_w = dy_raw_w = dx_b_raw = 0.0
@@ -2250,7 +2262,7 @@ class WonderDuckFlightController:
             elif upright <= 0.90 or saturated:
                 self.xy_int_w *= 0.90
             xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
-            k_xi_dc = 0.12 / (1.0 + 0.28 - 0.45)
+            k_xi_dc = 0.12 / (1.0 + 0.34 - 0.52)
             if (
                 self.enable_auto_trim
                 and self.phase == "air"
@@ -2278,12 +2290,12 @@ class WonderDuckFlightController:
                 -(
                     0.18 * dx_b_raw
                     + 0.15 * vx_b
-                    + 0.48 * eyr_h
-                    + 0.025 * wy_h
+                    + 0.46 * eyr_h
+                    + 0.004 * wy_h
                     + 0.12 * xi_b
-                    + 0.28 * self.pt_obs
+                    + 0.34 * self.pt_obs
                 )
-                + 0.45 * self.pt_dc,
+                + 0.52 * self.pt_dc,
                 -0.45,
                 0.45,
             )
@@ -2317,10 +2329,12 @@ class WonderDuckFlightController:
                 col_c -= 12.0 * (z_pred - z_cap)
             if z_now > z_cap:
                 over = z_now - z_cap
+                over_w = clip(over / 0.030, 0.0, 1.0)
                 climb_w = clip((vz + 0.35) / 0.35, 0.0, 1.0)
+                cap_w = climb_w * over_w
                 cap_frac = clip(1.04 - 3.5 * over - 0.55 * max(0.0, vz), 0.55, 1.04)
                 col_cap = 0.5 * self.weight * cap_frac
-                eff_cap = col_cap + (1.0 - climb_w) * max(0.0, col_c - col_cap)
+                eff_cap = col_cap + (1.0 - cap_w) * max(0.0, col_c - col_cap)
                 col_c = min(col_c, max(abs(diff_c), eff_cap))
             col_c = clip(col_c, abs(diff_c), max(abs(diff_c), self.peak_thrust - abs(diff_c)))
             cmds[0] = clip(col_c + diff_c, 0.0, self.peak_thrust)

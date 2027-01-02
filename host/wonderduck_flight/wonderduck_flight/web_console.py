@@ -756,6 +756,8 @@ class FlightWebRuntime:
             self.leg_servo_status = "sit-to-stand (坐姿自主起立中)"
             self._log("ok", "启动纯双腿坐姿自主起立（P=15，不开桨），站稳后自动切入平衡与行走")
             return True, "ok"
+        if not prefer_homing and not self.controller.has_sit_to_stand():
+            self._log("warn", "未检测到 sit-to-stand.onnx 模型，自动回退至 1.5s 柔和回中站姿（建议轻扶防倾倒）")
         self._homing_start_q = self._last_joints_14.copy()
         self._homing_start_s = now
         self._leg_mode = "homing"
@@ -979,9 +981,15 @@ class FlightWebRuntime:
             if sample is not None:
                 self._trunk_imu_err_streak = 0
                 self._last_trunk_imu = sample
-            return sample
+                return sample
+            self._trunk_imu_err_streak += 1
+            if self._trunk_imu_err_streak >= 5:
+                self._last_trunk_imu = None
+            return None
         except Exception:
             self._trunk_imu_err_streak += 1
+            if self._trunk_imu_err_streak >= 5:
+                self._last_trunk_imu = None
             if self._trunk_imu_err_streak >= 10:
                 try:
                     self._trunk_imu.close()
@@ -1412,15 +1420,27 @@ class FlightWebRuntime:
                 st_gnd = None
                 out_gnd = None
                 ti_eff = trunk_imu_sample or self._last_trunk_imu
-                if ti_eff is not None:
+                imu_fresh = (
+                    ti_eff is not None
+                    and self._trunk_imu_err_streak < 5
+                    and (now - float(ti_eff.timestamp_s)) <= 0.15
+                )
+                if imu_fresh and ti_eff is not None:
                     st_gnd = self.estimator.update(
                         None, ti_eff, (0.0, 0.0), np.zeros(2), dt=elapsed_s,
                         joints_14=joints_14 if self._legs_ready else None,
                     )
                 if self.servos is not None and self._leg_mode != "limp":
-                    if st_gnd is None:
-                        self._set_legs_limp_locked("纯地面模式下本体 IMU 失效，腿部已自动卸力")
+                    if not imu_fresh or st_gnd is None:
+                        self._set_legs_limp_locked("纯地面模式下本体 IMU 失效或数据超时，腿部已自动卸力")
+                    elif tick_servo_fault:
+                        self._servo_err_streak += 1
+                        if self._servo_err_streak >= 3:
+                            self._set_legs_limp_locked(
+                                f"纯地面模式下腿部舵机反馈持续异常 ({tick_servo_reason})，已自动卸力保护"
+                            )
                     else:
+                        self._servo_err_streak = 0
                         if self._leg_mode == "policy":
                             g_cmd = gp_cmd if gp_cmd is not None else FlightCommandInput()
                             out_gnd = self.controller.step(
@@ -1435,11 +1455,19 @@ class FlightWebRuntime:
                                 edf_armed=False,
                                 elapsed_s=elapsed_s,
                             )
-                        self._step_ground_legs_locked(
+                        w_fault, w_reason = self._step_ground_legs_locked(
                             st_gnd, joints_14, joint_vel_14,
                             out_gnd.joint_targets_14 if out_gnd is not None else None,
                             now,
                         )
+                        if w_fault:
+                            self._servo_err_streak += 1
+                            if self._servo_err_streak >= 3:
+                                self._set_legs_limp_locked(
+                                    f"纯地面模式下腿部舵机写入持续异常 ({w_reason})，已自动卸力保护"
+                                )
+                else:
+                    self._servo_err_streak = 0
                 self._step_head_hold_locked(False, now)
                 self._refresh_snapshot_locked(None, st_gnd, now, out=out_gnd)
                 return

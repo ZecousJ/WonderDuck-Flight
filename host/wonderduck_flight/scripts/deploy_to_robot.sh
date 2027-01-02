@@ -20,6 +20,12 @@ FC_HEX="$REPO_ROOT/firmware/micoair405v2_flight_node.hex"
 FC_BENCH_BIN="$REPO_ROOT/firmware/micoair405v2_bench_only_no_rc.bin"
 
 ASSETS=("$ASSETS_DIR"/{policy.json,eso-wave.json,airframe.json,thrust_cal.json,ground.onnx,stand-loaded.onnx,heading-stand.onnx,glide-stand.onnx,touchdown-stand.onnx,post-rise.onnx,recover.onnx,spacewalk.onnx})
+OPTIONAL_SIT_MODEL="$ASSETS_DIR/sit-to-stand.onnx"
+if test -s "$OPTIONAL_SIT_MODEL"; then
+  ASSETS+=("$OPTIONAL_SIT_MODEL")
+else
+  echo "[deploy] NOTE: Optional sit-to-stand.onnx not found in $ASSETS_DIR (pure-ground standup will fall back to soft homing)."
+fi
 FIRMWARE=("$FC_BIN" "$FC_HEX" "$FC_BENCH_BIN")
 for item in "${ASSETS[@]}" "${FIRMWARE[@]}"; do
   test -s "$item" || { echo "[deploy] Missing or empty: $item" >&2; exit 1; }
