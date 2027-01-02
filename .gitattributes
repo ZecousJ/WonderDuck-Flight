@@ -6,3 +6,4 @@
 *.zip binary
 *.hex -text
 *.bin binary
+*.mp4 binary

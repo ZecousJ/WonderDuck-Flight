@@ -9,3 +9,4 @@ twin7/petg_v3_21700/work/
 tutorial/video/build/
 *.blend
 *.mp4
+!flight_logs/**/*.mp4
