@@ -33,6 +33,7 @@ from .cli import (
     flight_tof_arm_gate,
     imu_sign_check,
     leg_feedback_ok,
+    takeoff_level,
     tilt_at_target,
     tilt_centered,
 )
@@ -52,6 +53,7 @@ from .constants import (
     HOME_POSE_15,
     JOINT_LIMITS_15,
     LOW_VBAT_V,
+    MAX_TAKEOFF_TILT_DEG,
     MIN_FLIGHT_VBAT_V,
     TRUNK_TO_FOOT_Z_M,
     MTF02P_MOUNT_OFFSET_X_M,
@@ -148,7 +150,9 @@ class WebConsoleConfig:
     # T7 real-hardware MTF-02P optical-flow calibration (mounted FRD rotated 90 deg CW under
     # 03_battery_shelf, MSP v2 scale ~1.65x; measured corr(fx,gx)=-0.935, corr(fy,gy)=+0.867).
     flow_swap_xy: bool = True
-    flow_axis_sign: tuple[float, float] = (-1.65, -1.65)
+    # Forward is higher than the gyro-derived 1.65: the 065055/063448 videos (380 mm motor spacing) and the
+    # accelerometer both give 2.2-2.8, i.e. 1.65 hid about a third of the backward drift.
+    flow_axis_sign: tuple[float, float] = (-2.3, -1.65)  # (forward, left)
     flow_max_weight: float = 0.28
     flow_gyro_gate_rad_s: float = 0.85
 
@@ -1166,6 +1170,11 @@ class FlightWebRuntime:
             items.append({"id":"ground", "label":"地面基准", "ok":stable, "detail": "怠速就绪" if self._idle_spin_active else ("静置稳定" if stable else "检查站姿和测距")})
             if not stable:
                 launch_reasons.append("起飞前需在 HOME 高度附近静置并连续收到有效反馈")
+            if self.cfg.hover_only:
+                flat, roll_f, nose_up = takeoff_level(self.estimator.quat)
+                items.append({"id": "takeoff_level", "label": "起飞水平", "ok": flat, "detail": f"R={roll_f:+.1f}° P={nose_up:+.1f}°"})
+                if not flat:
+                    launch_reasons.append(f"起飞面不平（R={roll_f:+.1f}°, P={nose_up:+.1f}°，需 ≤±{MAX_TAKEOFF_TILT_DEG:.0f}°），请垫平后再起飞")
         if self.servos is None and not self.cfg.use_leg_servos:
             items.append({"id":"legs", "label":"腿部总线", "ok":None, "detail":"未接管，未验证关节姿态"})
         if self.servos is not None and not legs_ok and self._servo_err_streak < 5:
@@ -2120,7 +2129,7 @@ class FlightWebRuntime:
                 "col_n": round(trm.col_n, 2),
                 "diff_n": round(trm.diff_n, 2),
                 "pitch_deg": round(math.degrees(trm.pitch_rad), 2),
-                "hover_pitch_deg": round(math.degrees(trm.hover_pitch_rad), 2),
+                "balance_tilt_deg": round(math.degrees(trm.balance_tilt_rad), 2),
                 "yaw_deg": round(math.degrees(trm.yaw_rad), 2),
                 "learned_ticks": int(trm.learned_ticks),
             },

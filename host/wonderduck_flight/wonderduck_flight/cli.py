@@ -25,6 +25,7 @@ from .constants import (
     HOME_POSE_14,
     JOINT_IDS_15,
     LEG_INDICES,
+    MAX_TAKEOFF_TILT_DEG,
     MIN_FLIGHT_VBAT_V,
     MIN_FLOW_TOF_M,
     ROBOT_MASS_KG,
@@ -226,6 +227,17 @@ def tilt_centered(tlm: PicoTelemetry) -> bool:
 
 def leg_feedback_ok(fb: ServoFeedback15) -> bool:
     return all(fb.ok_mask[i] for i in LEG_INDICES)
+
+
+def takeoff_level(quat: np.ndarray) -> tuple[bool, float, float]:
+    """(level enough for a hover-only takeoff, roll deg, nose-up deg) from the filtered attitude.
+
+    Raw accelerometer angles jitter by 1-3 deg while the props idle.
+    """
+    w, x, y, z = (float(v) for v in quat)
+    roll = math.degrees(math.atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)))
+    nose_up = -math.degrees(math.asin(max(-1.0, min(1.0, 2.0 * (w * y - z * x)))))
+    return max(abs(roll), abs(nose_up)) <= MAX_TAKEOFF_TILT_DEG, roll, nose_up
 
 
 def flight_tof_arm_gate(
@@ -986,6 +998,11 @@ def cmd_run(args: argparse.Namespace) -> int:
                     battery_locked=controller.vbat_landed_lock,
                     twr=2.0 * controller.peak_thrust / controller.weight if live_vbat is not None else None,
                 )
+                if ok_gate and launching and hover_only and not args.sim:
+                    flat, roll_f, nose_up = takeoff_level(estimator.quat)
+                    if not flat:
+                        ok_gate = False
+                        reason = f"Uneven takeoff surface (R={roll_f:+.1f}deg, P={nose_up:+.1f}deg; require <= +/-{MAX_TAKEOFF_TILT_DEG:.0f} deg)."
                 if cmd_in.getup_held or controller.getup_frames is not None:
                     ok_gate, reason = False, "Release ground recovery before arming."
                 if request_arm and not stopped:

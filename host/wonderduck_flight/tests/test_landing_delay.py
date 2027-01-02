@@ -23,7 +23,7 @@ from wonderduck_flight.thrust_cal import ThrustCalibration
 
 ROOT = Path(__file__).resolve().parents[3]
 MASS, INERTIA = 2.15, np.array([0.0334, 0.0195, 0.0207])
-ARM_M, PIVOT_M, COM_OFFSET_M = 0.19, 0.13, 0.004
+ARM_M, PIVOT_M, COM_AFT_M = 0.19, 0.13, 0.0048
 DT, USB_S, MOTOR_S, LOADED_V = 0.0025, 0.030, 0.015, 21.5
 
 BRIDGE = r"""
@@ -90,7 +90,7 @@ def hover_controller(peak=None):
     return control
 
 
-def fly(lib, fault, servo_delay_s, kick=0.35, fault_s=1.0, end_s=5.0):
+def fly(lib, fault, servo_delay_s, kick=0.35, fault_s=1.0, end_s=5.0, com_aft=COM_AFT_M, stick=0.0, track=None):
     """Hover at 0.30 m, apply `fault` and a rate kick, return (max tilt deg, landed, vz min, controller, submodes)."""
     cal = ThrustCalibration.twin7_21700()
     peak = cal.max_available_force(0.95, LOADED_V)
@@ -127,7 +127,9 @@ def fly(lib, fault, servo_delay_s, kick=0.35, fault_s=1.0, end_s=5.0):
             )
             o = control.step(
                 state, HOME_POSE_14.copy(), np.zeros(14),
-                FlightCommandInput(down=float(fault == "pilot_down" and t >= fault_s)),
+                FlightCommandInput(
+                    down=float(fault == "pilot_down" and t >= fault_s), vx_twist=0.30 * stick * (t >= fault_s),
+                ),
                 vbat_v=CRIT_VBAT_V - 0.2 if fault == "low_battery" and t >= fault_s else LOADED_V,
                 accel_norm_mps2=GRAVITY,
             )
@@ -160,7 +162,7 @@ def fly(lib, fault, servo_delay_s, kick=0.35, fault_s=1.0, end_s=5.0):
         body = np.array([thrust @ np.sin(tilt), 0.0, thrust @ np.cos(tilt)])
         lift, side = thrust * np.cos(tilt), thrust * np.sin(tilt)
         torque = np.array([
-            ARM_M * (lift[0] - lift[1]), PIVOT_M * body[0] + COM_OFFSET_M * body[2], -ARM_M * (side[0] - side[1]),
+            ARM_M * (lift[0] - lift[1]), PIVOT_M * body[0] - com_aft * body[2], -ARM_M * (side[0] - side[1]),
         ])
         w += (torque - np.cross(w, INERTIA * w)) / INERTIA * DT
         v += (rot @ body / MASS - np.array([0.0, 0.0, GRAVITY])) * DT
@@ -172,6 +174,8 @@ def fly(lib, fault, servo_delay_s, kick=0.35, fault_s=1.0, end_s=5.0):
         ])
         q = q + 0.5 * DT * rate @ q
         q /= np.linalg.norm(q)
+        if track is not None:
+            track.append((t, *p))
         if t >= fault_s:
             worst = max(worst, math.degrees(math.acos(np.clip(quat_to_rotmat(q).reshape(3, 3)[2, 2], -1.0, 1.0))))
             vz_min = min(vz_min, float(v[2]))
@@ -191,6 +195,33 @@ def test_descent_stays_upright_with_real_actuator_delay(node_lib, fault, servo_d
     assert landed and vz_min > (-1.0 if fault == "host_silent" else -0.5)
     if fault != "host_silent":
         assert "fc_handoff" not in modes
+
+
+@pytest.mark.parametrize("balance_deg", [2.4, 4.5])  # measured on 2027-01-01 and 2027-01-02
+def test_flow_loss_does_not_run_backward_with_an_aft_cg(node_lib, balance_deg):
+    track = []
+    worst, landed, _, control, _ = fly(
+        node_lib, "flow", 0.035, kick=0.0, com_aft=PIVOT_M * math.tan(math.radians(balance_deg)), track=track,
+    )
+    t, x = np.array(track)[:, 0], np.array(track)[:, 1]
+    lost = x[t >= 1.0] - x[t >= 1.0][0]
+    assert landed and worst < 12.0
+    # The 7542449 code ran back 0.4-0.9 m here.
+    assert np.abs(lost[: round(2.0 / DT)]).max() < 0.20, f"moved {lost.min():+.2f}/{lost.max():+.2f} m"
+    assert abs(math.degrees(control.auto_trim.balance_tilt_rad) - balance_deg) < 0.8
+
+
+@pytest.mark.parametrize("fault", ["pilot_down", "flow"])
+def test_pilot_can_steer_during_the_landing(node_lib, fault):
+    def forward(stick):
+        track = []
+        worst, landed, *_ = fly(node_lib, fault, 0.035, kick=0.0, stick=stick, track=track)
+        assert landed and worst < 15.0
+        t, x = np.array(track)[:, 0], np.array(track)[:, 1]
+        return x[-1] - x[t >= 1.0][0]
+
+    assert forward(1.0) - forward(0.0) > 0.15
+    assert forward(-1.0) - forward(0.0) < -0.15
 
 
 def test_short_flow_dropout_keeps_hovering(node_lib):

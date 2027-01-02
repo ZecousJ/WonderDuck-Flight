@@ -63,7 +63,16 @@ LAUNCH_RANGE_LOSS_S = 0.24
 # Hover-only: the host still has attitude and height without optical flow, while the F405 has no flow either.
 # Ride through short dropouts level, then let the host land instead of stopping commands in midair.
 HOVER_FLOW_LOSS_LAND_S = 0.50
+HOVER_LAND_STICK_MPS = 0.35    # stick speed kept during hover-only landings, same as in hover
 HOVER_FLOW_COAST_TAU_S = 0.60  # fade-out of the inertial velocity estimate without flow updates
+
+# Forward tilt that balances the aft CG, before the first flight has measured it. The servo readback averaged
+# 2.4-3.3 deg in the 2027-01-01 hovers and 4.1-4.6 deg on 2027-01-02.
+BALANCE_TILT_SEED_RAD = math.radians(3.5)
+BALANCE_TILT_LIMITS_RAD = (-0.03, 0.14)
+# Balance observer: d(pitch rate)/dt = GAIN * (measured tilt - balance tilt). No optical flow involved.
+BALANCE_PITCH_GAIN = 200.0     # rad/s^2 per rad, upper end of the measured 142-220: a low value rings with 60 ms servos
+BALANCE_OBS_BW_RAD_S = 3.0
 
 
 @dataclass
@@ -72,17 +81,17 @@ class AutoTrimState:
 
     col_n: float = 0.0        # per-duct collective thrust offset (N), clamped [-3.5, +3.5]
     diff_n: float = 0.0       # roll differential thrust offset (N, +L / -R), clamped [-2.4, +2.4]
-    pitch_rad: float = 0.0    # legacy field (always 0.0; see hover_pitch_rad for position-integral pitch trim)
+    pitch_rad: float = 0.0    # legacy field (always 0.0; see balance_tilt_rad)
     yaw_rad: float = 0.0      # scissor yaw tilt offset (rad, +L / -R), clamped [-0.08, +0.08]
     learned_ticks: int = 0
-    hover_pitch_rad: float = 0.0  # position-integral hover pitch trim (rad, +L / +R), clamped [-0.14, +0.14]
+    balance_tilt_rad: float = BALANCE_TILT_SEED_RAD  # hover-only: forward tilt with zero pitch torque (rad)
 
     def to_dict(self) -> dict[str, float | int]:
         return {
             "col_n": round(float(self.col_n), 5),
             "diff_n": round(float(self.diff_n), 5),
             "pitch_rad": round(float(self.pitch_rad), 6),
-            "hover_pitch_rad": round(float(self.hover_pitch_rad), 6),
+            "balance_tilt_rad": round(float(self.balance_tilt_rad), 6),
             "yaw_rad": round(float(self.yaw_rad), 6),
             "learned_ticks": int(self.learned_ticks),
         }
@@ -99,7 +108,8 @@ class AutoTrimState:
             pitch_rad=0.0,  # legacy files: ignore stale attitude-learned pitch (see step())
             yaw_rad=clip(float(data.get("yaw_rad", 0.0)), -0.08, 0.08),
             learned_ticks=int(data.get("learned_ticks", 0)),
-            hover_pitch_rad=clip(float(data.get("hover_pitch_rad", 0.0)), -0.14, 0.14),
+            # `hover_pitch_rad` in older files was a partial position trim, not this angle: start from the seed.
+            balance_tilt_rad=clip(float(data.get("balance_tilt_rad", BALANCE_TILT_SEED_RAD)), *BALANCE_TILT_LIMITS_RAD),
         )
 
 
@@ -376,6 +386,9 @@ class WonderDuckFlightController:
 
         self.air_int = np.zeros(14, dtype=np.float64)
         self.tilt_obs = np.zeros(2, dtype=np.float64)
+        self.balance_tilt = float(self.auto_trim.balance_tilt_rad)
+        self._balance_rate = 0.0
+        self._land_steering = False
         self.pt_lp = 0.0
         self.pt_obs = 0.0
         self.pt_dc = 0.0
@@ -510,6 +523,9 @@ class WonderDuckFlightController:
         self.hop_save_active = False
         self.air_int.fill(0.0)
         self.tilt_obs.fill(0.0)
+        self.balance_tilt = float(self.auto_trim.balance_tilt_rad)
+        self._balance_rate = 0.0
+        self._land_steering = False
         self.pt_lp = 0.0
         self.pt_obs = 0.0
         self.pt_dc = 0.0
@@ -1129,8 +1145,32 @@ class WonderDuckFlightController:
             self.x, self.y = float(st.pos[0]), float(st.pos[1])
         return replace(st, vel_world=vel, tilt_pos=self.cfg.ref[7:9].copy(), tilt_vel=np.zeros(2, dtype=np.float64))
 
+    def _track_balance_tilt(self, st: FlightState, clr_now: float, touching: bool, *, landing: bool) -> None:
+        """Learn the forward tilt that balances the aft CG from the gyro and the measured tilt servos.
+
+        Runs without optical flow, so the aircraft stops leaning back even over a featureless bed sheet.
+        """
+        if not self.enable_auto_trim:
+            return
+        rate = float(st.omega_body[1])
+        lifted = (float(st.pos[2]) - self.launch_height) if self.launch_height is not None else clr_now
+        if touching or lifted < 0.035 or clr_now < 0.025 or float(st.rotmat[8]) < 0.95 or st.tilt_fault:
+            self._balance_rate = rate
+            if self.phase == "takeoff":  # drop what the last touchdown did to the live value
+                self.balance_tilt = float(self.auto_trim.balance_tilt_rad)
+            return
+        tilt = 0.5 * float(st.tilt_pos[0] + st.tilt_pos[1])
+        err = rate - self._balance_rate
+        bw = BALANCE_OBS_BW_RAD_S
+        self._balance_rate += CTRL_DT * (BALANCE_PITCH_GAIN * (tilt - self.balance_tilt) + 2.0 * bw * err)
+        self.balance_tilt = clip(
+            self.balance_tilt - CTRL_DT * (bw * bw / BALANCE_PITCH_GAIN) * err, *BALANCE_TILT_LIMITS_RAD
+        )
+        if self.phase == "air" and not landing:  # ground effect must not leak into the saved trim
+            self.auto_trim.balance_tilt_rad += 0.04 * (self.balance_tilt - self.auto_trim.balance_tilt_rad)
+
     def _hover_land_attitude(
-        self, st: FlightState, cmds: np.ndarray, flim: float, clr_now: float, touching: bool,
+        self, st: FlightState, cmds: np.ndarray, flim: float, clr_now: float, touching: bool, cmd: FlightCommandInput,
     ) -> np.ndarray:
         """Keep the AutoLand collective but fly the descent with the same attitude law as the hover.
 
@@ -1139,6 +1179,22 @@ class WonderDuckFlightController:
         """
         px, py = float(st.pos[0]), float(st.pos[1])
         hold = 0.25 * clip((clr_now - 0.03) / 0.05, 0.0, 1.0)  # release the hold point before the feet touch
+        # The pilot can still steer away from obstacles, fading out just above the ground. Fault landings
+        # without a pilot link arrive here with the sticks already zeroed by the caller.
+        stick_w = clip((clr_now - 0.03) / 0.07, 0.0, 1.0)
+        fwd, side = clip(cmd.vx_twist / 0.30, -1.0, 1.0), clip(cmd.strafe, -1.0, 1.0)
+        steering = abs(fwd) + abs(side) > 0.04
+        if steering or self._land_steering:
+            if not self._land_steering or not steering:
+                self.x, self.y = px, py
+            self._land_steering = steering
+        v_max = HOVER_LAND_STICK_MPS * stick_w if steering else 0.0
+        cy, sy = math.cos(self.yaw), math.sin(self.yaw)
+        vx_ref, vy_ref = v_max * (cy * fwd - sy * side), v_max * (sy * fwd + cy * side)
+        self.x += vx_ref * CTRL_DT
+        self.y += vy_ref * CTRL_DT
+        yaw_rate = 0.65 * stick_w * clip(cmd.wz_twist, -1.0, 1.0)
+        self.yaw = wrap_angle(self.yaw + yaw_rate * CTRL_DT)
         self.x, self.y = clip(self.x, px - hold, px + hold), clip(self.y, py - hold, py + hold)
         self.vx_air_cmd = self.vy_air_cmd = 0.0
         self.z = float(st.pos[2])
@@ -1152,7 +1208,7 @@ class WonderDuckFlightController:
         out = np.array([col + diff, col - diff, base[2], base[3]], dtype=np.float64)
         saturated = max(float(st.act[0]), float(st.act[1])) >= 0.96 * self.peak_thrust
         return self._hover_stabilize(
-            st, out, flim, vx_ref=0.0, vy_ref=0.0, speed=0.0, yaw_rate=0.0,
+            st, out, flim, vx_ref=vx_ref, vy_ref=vy_ref, speed=0.0, yaw_rate=yaw_rate,
             clr_now=clr_now, touching=touching, saturated=saturated, landing=True,
         )
 
@@ -1223,29 +1279,11 @@ class WonderDuckFlightController:
         elif upright <= 0.90 or saturated:
             self.xy_int_w *= 0.90
         xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
-        k_xi_dc = 0.10 / (1.0 + 0.50 - 0.78)
-        if (
-            self.enable_auto_trim
-            and not landing  # ground effect must not leak into the saved trim
-            and self.phase == "air"
-            and not touching
-            and upright > 0.94
-            and not saturated
-            and not self.air_move_brake
-            and abs(vx_ref) < 1e-4
-            and abs(vy_ref) < 1e-4
-            and abs(vx_b) < 0.30
-            and abs(dx_b_raw) < 0.35
-        ):
-            # Bumpless transfer of steady position integral into persistent hover_pitch_rad.
-            d_trim = clip((-k_xi_dc * xi_b) * 0.75 * CTRL_DT, -0.004, 0.004)
-            new_hp = clip(self.auto_trim.hover_pitch_rad + d_trim, -0.14, 0.14)
-            applied = new_hp - self.auto_trim.hover_pitch_rad
-            self.auto_trim.hover_pitch_rad = new_hp
-            d_xi = applied / k_xi_dc
-            self.xy_int_w[0] = clip(float(self.xy_int_w[0]) + cy_h * d_xi, -1.6, 1.6)
-            self.xy_int_w[1] = clip(float(self.xy_int_w[1]) + sy_h * d_xi, -1.6, 1.6)
-            xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
+        if self.enable_auto_trim:
+            # The tilt axis sits above an aft CG, so level flight needs the thrust tilted forward by
+            # `balance_tilt` AND the body nose-up by the same angle. Without the nose-up reference the attitude
+            # loop only finds the tilt by letting the nose rise further, which accelerates backward.
+            eyr_h += self.balance_tilt
 
         pt_raw = (
             -(
@@ -1260,7 +1298,7 @@ class WonderDuckFlightController:
         alpha_lp = 1.0 - math.exp(-CTRL_DT / 0.052)
         self.pt_lp += alpha_lp * (pt_raw - self.pt_lp)
         pt_fb = clip(self.pt_lp, -0.45, 0.45)
-        pt_trim = self.auto_trim.hover_pitch_rad if self.enable_auto_trim else 0.0
+        pt_trim = self.balance_tilt if self.enable_auto_trim else 0.0
         # Keep the delay-safe hover pitch law active across the full indoor tilt envelope
         # (never blend back into the unretuned zero-delay LQR pitch gain at 15 deg tilt!).
         pt_u = clip(pt_fb + pt_trim, -0.45, 0.45)
@@ -2092,7 +2130,8 @@ class WonderDuckFlightController:
                 col_offset=self.auto_land_ge_trim,
             )
             if self.hover_only:
-                cmds = self._hover_land_attitude(st_land, cmds, flim, clr_now, touching)
+                self._track_balance_tilt(st, clr_now, touching, landing=True)
+                cmds = self._hover_land_attitude(st_land, cmds, flim, clr_now, touching, cmd)
             cmds = self._apply_auto_trim(cmds, flim)
             self._last_air_tilt[:] = cmds[2:4]
             return StepOutput(
@@ -2379,6 +2418,8 @@ class WonderDuckFlightController:
             wb_rotor_delta=wb_rotor_delta,
         )
         if self.hover_only:
+            self._land_steering = False
+            self._track_balance_tilt(st, clr_now, touching, landing=False)
             cmds = self._hover_stabilize(
                 st_ctrl, cmds, flim, vx_ref=vx_ref, vy_ref=vy_ref, speed=speed,
                 yaw_rate=yaw_rate_max * cmd.wz_twist, clr_now=clr_now, touching=touching, saturated=saturated,

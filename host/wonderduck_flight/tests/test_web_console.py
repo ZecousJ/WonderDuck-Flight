@@ -986,6 +986,31 @@ def test_launch_requires_stable_home_height(console):
     assert not rt.arm.requested and mock.thr_l_pm == mock.thr_r_pm == 0
 
 
+def test_hover_only_refuses_takeoff_from_a_slope(console):
+    """flight_20240618_045334 left a sloped bed 8.7 deg nose-up and shot backward."""
+    import numpy as np
+
+    rt, mock, ticks = console
+    _arm_flight(rt, mock, ticks)
+    frame, now = rt.pico.last_telemetry, time.monotonic()
+
+    def reasons(nose_up_deg, hover_only=True):
+        half = math.radians(-nose_up_deg) / 2.0
+        rt.cfg.hover_only = hover_only
+        rt.estimator.quat = np.array([math.cos(half), 0.0, math.sin(half), 0.0])
+        return " ".join(rt._evaluate_prearm_locked(frame, now)["launch_reasons"])
+
+    assert "起飞面不平" in reasons(8.7) and "P=+8.7°" in reasons(8.7)
+    assert "起飞面不平" in reasons(-5.5)
+    assert "起飞面不平" not in reasons(-4.7)  # flight_20240618_061918 sat like this and lifted off cleanly
+    assert "起飞面不平" not in reasons(8.7, hover_only=False)
+
+    reasons(8.7)
+    rt._idle_spin_active = True
+    assert rt.trigger_takeoff("pilot", 1, rt.pico.last_telemetry.rx_time_s)[0] == 409
+    assert not rt.arm.requested and mock.thr_l_pm == mock.thr_r_pm == 0
+
+
 def test_bench_servo_neutral_calibration_and_reset(console, tmp_path):
     rt, mock, ticks = console
     neutral_path = tmp_path / "servo_neutral.json"
@@ -1139,7 +1164,7 @@ def test_hover_only_smooth_air_transition_and_flow_calibration(tmp_path: Path) -
     assert abs(float(out_air.edf_forces_n[0] - out_air.edf_forces_n[1])) < 0.5
 
     # 3. hover_only preserves strong DC X-position restoring tilt against sustained backward drift
-    #    (regression against 065055 backward drift caused by DC attenuation) and persists hover_pitch_rad.
+    #    (regression against 065055 backward drift caused by DC attenuation) and persists balance_tilt_rad.
     from wonderduck_flight.controller import AutoTrimState
 
     ctrl_x = WonderDuckFlightController(
@@ -1175,11 +1200,16 @@ def test_hover_only_smooth_air_transition_and_flow_calibration(tmp_path: Path) -
     assert pt_deg >= 3.0, f"expected strong forward restoring tilt >=3.0 deg, got {pt_deg:.2f} deg"
 
     trim_file = tmp_path / "auto_trim_hover.json"
-    trm = AutoTrimState(col_n=0.5, diff_n=-0.2, pitch_rad=0.05, yaw_rad=0.02, hover_pitch_rad=0.03)
+    trm = AutoTrimState(col_n=0.5, diff_n=-0.2, pitch_rad=0.05, yaw_rad=0.02, balance_tilt_rad=0.03)
     trm.save(trim_file)
     loaded = AutoTrimState.load(trim_file)
     assert loaded.pitch_rad == 0.0
-    assert abs(loaded.hover_pitch_rad - 0.03) < 1e-5
+    assert abs(loaded.balance_tilt_rad - 0.03) < 1e-5
+    # Older files hold no balance angle (`hover_pitch_rad` meant something else): they start from the seed.
+    trim_file.write_text('{"col_n": -0.24, "hover_pitch_rad": 0.01, "learned_ticks": 225}', encoding="utf-8")
+    assert AutoTrimState.load(trim_file).balance_tilt_rad == AutoTrimState().balance_tilt_rad > 0.0
+    trim_file.write_text('{"balance_tilt_rad": 0.0}', encoding="utf-8")
+    assert AutoTrimState.load(trim_file).balance_tilt_rad == 0.0
 
 
 def test_ground_only_trunk_imu_sit_to_stand_and_limp(tmp_path: Path, monkeypatch) -> None:
@@ -1655,7 +1685,7 @@ def test_hover_only_pitch_delay_stability_ceiling_continuity_and_low_q_flow() ->
 
     # 5. Backward-drift acceptance test (separate from oscillation): 065055 measured asymmetries
     #    (t_eq=+2.5 deg, thrust-vs-servo bias=-1.2 deg, flow_scale=0.80) from cold zero trim must arrest drift,
-    #    learn positive hover_pitch_rad, and hold within 10 cm on Flight #2 with learned trim!
+    #    learn the balance tilt, and hold within 10 cm on Flight #2 with learned trim!
     from wonderduck_flight.controller import AutoTrimState
 
     def _run_drift_flight(init_hp_rad: float):
@@ -1666,7 +1696,7 @@ def test_hover_only_pitch_delay_stability_ceiling_continuity_and_low_q_flow() ->
             tethered_max_z_m=0.30,
             indoor_safe_mode=True,
             indoor_tilt_cutoff_deg=35.0,
-            initial_auto_trim=AutoTrimState(hover_pitch_rad=init_hp_rad),
+            initial_auto_trim=AutoTrimState(balance_tilt_rad=init_hp_rad),
         )
         ctrl_d.phase = "air"
         ctrl_d.x = ctrl_d.y = 0.0
@@ -1711,12 +1741,16 @@ def test_hover_only_pitch_delay_stability_ceiling_continuity_and_low_q_flow() ->
             vxe += qw * (0.80 * vxx - vxe)
             xe += vxe * 0.02
             xs_out.append(xx)
-        return xs_out, float(ctrl_d.auto_trim.hover_pitch_rad)
+        return xs_out, float(ctrl_d.auto_trim.balance_tilt_rad)
 
     xs_f1, learned_hp = _run_drift_flight(0.0)
     assert min(xs_f1) > -0.25, f"excessive cold-start backward drift: min_x={min(xs_f1):.3f} m"
     assert abs(xs_f1[-1]) < 0.08, f"failed to return near anchor: end_x={xs_f1[-1]:.3f} m"
-    assert math.degrees(learned_hp) > 0.8, f"failed to learn positive hover_pitch_rad: {math.degrees(learned_hp):.2f} deg"
+    assert math.degrees(learned_hp) > 0.8, f"failed to learn the balance tilt: {math.degrees(learned_hp):.2f} deg"
+
+    # The default seed must cut the first-flight drift without overshooting forward.
+    xs_seed, _ = _run_drift_flight(AutoTrimState().balance_tilt_rad)
+    assert min(xs_seed) > min(xs_f1) + 0.03 and max(xs_seed) < 0.10
 
     xs_f2, _ = _run_drift_flight(learned_hp)
     assert min(xs_f2) > -0.10, f"Flight #2 warm-trim drift exceeded 10 cm: min_x={min(xs_f2):.3f} m"
