@@ -1291,8 +1291,10 @@ def test_ground_only_trunk_imu_sit_to_stand_and_limp(tmp_path: Path, monkeypatch
         code, res = rt.legs_action("limp")
         assert code == 200 and rt._leg_mode == "limp" and not srv.torque
 
-        # Sensor-loss protection in pure-ground mode: continuous IMU None OR leg feedback OSError -> automatic limp!
-        for failure in ("imu_none", "joint_read"):
+        # Sensor-loss protection in pure-ground mode: continuous IMU None, leg feedback read OSError,
+        # OR continuous leg write OSError (with reads still healthy) -> automatic limp!
+        orig_write = srv.write_targets_14
+        for failure in ("imu_none", "joint_read", "joint_write"):
             imu.read = lambda: TrunkImuSample(
                 quat=np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64),
                 gyro=np.zeros(3, dtype=np.float64),
@@ -1307,11 +1309,16 @@ def test_ground_only_trunk_imu_sit_to_stand_and_limp(tmp_path: Path, monkeypatch
                 np.full(15, 32.0, dtype=np.float64),
                 np.ones(15, dtype=bool),
             )
+            srv.write_targets_14 = orig_write
             t_sim[0] += 0.02
             rt.step_once()
             assert rt.legs_action("homing")[0] == 200 and srv.torque
             if failure == "imu_none":
                 imu.read = lambda: None
+            elif failure == "joint_write":
+                def _fail_write(_q):
+                    raise OSError("injected write failure")
+                srv.write_targets_14 = _fail_write
             else:
                 def _fail_read():
                     raise OSError("injected feedback loss")
@@ -1322,6 +1329,7 @@ def test_ground_only_trunk_imu_sit_to_stand_and_limp(tmp_path: Path, monkeypatch
                 rt.step_once()
             assert rt._leg_mode == "limp" and not srv.torque, f"pure-ground {failure} failed to limp"
             assert len(srv.writes) < 6, f"pure-ground {failure} kept writing {len(srv.writes)} times"
+        srv.write_targets_14 = orig_write
     finally:
         rt.stop()
 
@@ -1412,8 +1420,9 @@ def test_hover_only_pitch_delay_stability_ceiling_continuity_and_low_q_flow() ->
         jump = abs(_col_at(threshold + 1e-6) - _col_at(threshold - 1e-6))
         assert jump < 0.05, f"discontinuous ceiling step at z={threshold}m, vz={vz_probe}: {jump:.3f} N"
 
-    # 2b. Sitting (z=0.060m) and standing (TRUNK_TO_FOOT_Z_M) takeoff must set lift_seen and lock XY anchor!
-    for start_z in (TRUNK_TO_FOOT_Z_M, 0.060):
+    # 2b. Sitting (z=0.060m), standing (TRUNK_TO_FOOT_Z_M), and high-seat (z=0.145m, aligned with Web
+    #     0.025..0.165 m window) takeoff must set lift_seen and lock XY anchor!
+    for start_z in (TRUNK_TO_FOOT_Z_M, 0.060, 0.145):
         ctrl_l = WonderDuckFlightController(
             assets_dir=ASSETS_DIR,
             load_ground_onnx=False,
@@ -1429,10 +1438,10 @@ def test_hover_only_pitch_delay_stability_ceiling_continuity_and_low_q_flow() ->
             foot_clearance=max(0.0, start_z - TRUNK_TO_FOOT_Z_M),
         )
         ctrl_l._enter_air(st0, launch=True)
-        for z_step in np.linspace(start_z, 0.16, 15):
+        for z_step in np.linspace(start_z, 0.19, 15):
             st_c = FlightState(
                 pos=np.array([0.0, 0.0, float(z_step)]), quat=np.array([1.0, 0.0, 0.0, 0.0]),
-                vel_world=np.array([0.0, 0.0, (0.16 - start_z) / 0.3]), omega_body=np.zeros(3),
+                vel_world=np.array([0.0, 0.0, (0.19 - start_z) / 0.3]), omega_body=np.zeros(3),
                 tilt_pos=np.zeros(2), tilt_vel=np.zeros(2), act=np.array([10.5, 10.5]),
                 foot_clearance=max(0.0, float(z_step) - TRUNK_TO_FOOT_Z_M),
             )
@@ -1440,19 +1449,71 @@ def test_hover_only_pitch_delay_stability_ceiling_continuity_and_low_q_flow() ->
         anchor_x = ctrl_l.x
         for i in range(1, 21):
             st_d = FlightState(
-                pos=np.array([-0.004 * i, 0.0, 0.16 + 0.005 * i]), quat=np.array([1.0, 0.0, 0.0, 0.0]),
-                vel_world=np.array([-0.20, 0.0, 0.25]), omega_body=np.zeros(3),
+                pos=np.array([-0.004 * i, 0.0, 0.19 + 0.004 * i]), quat=np.array([1.0, 0.0, 0.0, 0.0]),
+                vel_world=np.array([-0.20, 0.0, 0.20]), omega_body=np.zeros(3),
                 tilt_pos=np.zeros(2), tilt_vel=np.zeros(2), act=np.array([10.5, 10.5]),
-                foot_clearance=max(0.0, 0.16 + 0.005 * i - TRUNK_TO_FOOT_Z_M),
+                foot_clearance=max(0.0, 0.19 + 0.004 * i - TRUNK_TO_FOOT_Z_M),
             )
             ctrl_l.step(st_d, HOME_POSE_14.copy(), np.zeros(14), FlightCommandInput(), vbat_v=22.5, grounded_hint=False)
         assert ctrl_l.phase == "takeoff" and ctrl_l.lift_seen is True
         assert abs(ctrl_l.x - anchor_x) < 0.005, f"start_z={start_z} lost anchor: {anchor_x} -> {ctrl_l.x}"
 
-    # 3. Closed-loop pitch stability under F405 -0.073*wy + IMU lever arm across wide (Gp, servo dead-time):
+    # 2c. Slow seated liftoff with real FlightStateEstimator.grounded_est passed as grounded_hint must NOT
+    #     falsely trigger released_on_ground motor cutoff in midair after TAKEOFF_PULSE_S once risen > 2 cm.
+    from wonderduck_flight.constants import MTF02P_MOUNT_OFFSET_Z_M
+    from wonderduck_flight.web_console import TAKEOFF_PULSE_S
+
+    for use_est_hint in (False, True):
+        ctrl_s = WonderDuckFlightController(
+            assets_dir=ASSETS_DIR,
+            load_ground_onnx=False,
+            hover_only=True,
+            tethered_max_z_m=0.30,
+            indoor_safe_mode=True,
+            indoor_tilt_cutoff_deg=35.0,
+        )
+        est_s = FlightStateEstimator(use_baro=False)
+        est_s.reset(z0=0.020 - MTF02P_MOUNT_OFFSET_Z_M)
+        for tick in range(41):
+            t_s = tick * 0.02
+            elapsed_s = max(0.0, t_s - 0.32)
+            ramp_s = min(0.10, elapsed_s)
+            dh = 0.6 * ramp_s * ramp_s + 0.12 * (elapsed_s - ramp_s)
+            az_s = 1.2 if 0.32 < t_s <= 0.42 else 0.0
+            tlm_s = PicoTelemetry(
+                version=4, seq=tick, mode=PicoMode.FLIGHT, phase=PicoPhase.ACTIVE, fault=PicoFault.OK,
+                imu_ok=True, tof_valid=True, flow_valid=False, baro_ok=False,
+                servo_l_ok=True, servo_r_ok=True, interlock_closed=True,
+                vbat_low=False, vbat_crit=False, vbat_v=22.5, tof_m=0.020 + dh,
+                flow_vx_cms_at_1m=0.0, flow_vy_cms_at_1m=0.0, flow_quality=10, baro_alt_m=0.0,
+                accel_mps2=(0.0, 0.0, 9.81 + az_s), gyro_rad_s=(0.0, 0.0, 0.0),
+                tilt_l_rad=0.0, tilt_r_rad=0.0, rx_time_s=1.0 + t_s,
+            )
+            st_s = est_s.update(tlm_s, None, (0.0, 0.0), np.array([10.5, 10.5]), dt=0.02)
+            out_s = ctrl_s.step(
+                st_s, HOME_POSE_14.copy(), np.zeros(14),
+                FlightCommandInput(up=float(t_s < TAKEOFF_PULSE_S)),
+                vbat_v=22.5,
+                grounded_hint=(est_s.grounded_est if use_est_hint else None),
+            )
+            assert out_s.edf_active, f"slow sitting liftoff cut motors at tick={tick}, hint={use_est_hint}"
+
+    # 3. Closed-loop pitch stability under F405 -0.073*wy + IMU lever arm across wide (Gp, servo dead-time),
+    #    including cross-corners (200/60ms, 220/50ms, 220/60ms) and 12 s sustained-oscillation checks:
     #    u_buf len=5 -> 5*5ms = 25ms USB delay; s_buf len=delay_steps -> delay_steps*5ms servo dead-time.
     dt = 0.005
-    for G_p, s_delay_steps in ((180.0, 9), (220.0, 8), (180.0, 12)):
+    for G_p, s_delay_steps, n_ticks in (
+        (142.0, 12, 140),
+        (180.0, 9, 140),
+        (220.0, 8, 140),
+        (180.0, 12, 140),
+        (200.0, 12, 140),
+        (220.0, 10, 140),
+        (220.0, 12, 140),
+        (180.0, 12, 600),
+        (200.0, 12, 600),
+        (220.0, 12, 600),
+    ):
         ctrl_p = WonderDuckFlightController(
             assets_dir=ASSETS_DIR,
             load_ground_onnx=False,
@@ -1471,7 +1532,7 @@ def test_hover_only_pitch_delay_stability_ceiling_continuity_and_low_q_flow() ->
         eyr = math.radians(2.0)
         t_eq = math.radians(3.5)
         wy_hist, cT_hist, p_hist = [], [], []
-        for _ in range(140):
+        for _ in range(n_ticks):
             q = np.array([math.cos(0.5 * eyr), 0.0, math.sin(0.5 * eyr), 0.0])
             st_p = FlightState(
                 pos=np.array([x_est, 0.0, 0.30]),
@@ -1506,9 +1567,10 @@ def test_hover_only_pitch_delay_stability_ceiling_continuity_and_low_q_flow() ->
             wy_hist.append(wy)
             cT_hist.append(math.degrees(u_host))
             p_hist.append(math.degrees(eyr))
-        assert max(abs(v) for v in p_hist) < 15.0, f"Gp={G_p},d={s_delay_steps*5}ms pitch peaked at {max(abs(v) for v in p_hist):.1f} deg"
-        assert float(np.std(wy_hist[40:])) < 0.35, f"Gp={G_p},d={s_delay_steps*5}ms wy std={np.std(wy_hist[40:]):.2f}"
-        assert float(np.std(cT_hist[40:])) < 1.5, f"Gp={G_p},d={s_delay_steps*5}ms cT std={np.std(cT_hist[40:]):.2f} deg"
+        w0 = n_ticks - 100
+        assert max(abs(v) for v in p_hist) < 15.0, f"Gp={G_p},d={s_delay_steps*5}ms,T={n_ticks} pitch peaked at {max(abs(v) for v in p_hist):.1f} deg"
+        assert float(np.std(wy_hist[w0:])) < 0.35, f"Gp={G_p},d={s_delay_steps*5}ms,T={n_ticks} wy std={np.std(wy_hist[w0:]):.2f}"
+        assert float(np.std(cT_hist[w0:])) < 1.5, f"Gp={G_p},d={s_delay_steps*5}ms,T={n_ticks} cT std={np.std(cT_hist[w0:]):.2f} deg"
 
     # 3b. End-to-end sitting ground spool-up -> liftoff -> 30 cm ceiling arrest -> hover (verifies <= 3 cm overshoot
     #     AND anchor retention throughout sit-launch!).

@@ -1440,7 +1440,6 @@ class FlightWebRuntime:
                                 f"纯地面模式下腿部舵机反馈持续异常 ({tick_servo_reason})，已自动卸力保护"
                             )
                     else:
-                        self._servo_err_streak = 0
                         if self._leg_mode == "policy":
                             g_cmd = gp_cmd if gp_cmd is not None else FlightCommandInput()
                             out_gnd = self.controller.step(
@@ -1466,6 +1465,8 @@ class FlightWebRuntime:
                                 self._set_legs_limp_locked(
                                     f"纯地面模式下腿部舵机写入持续异常 ({w_reason})，已自动卸力保护"
                                 )
+                        else:
+                            self._servo_err_streak = 0
                 else:
                     self._servo_err_streak = 0
                 self._step_head_hold_locked(False, now)

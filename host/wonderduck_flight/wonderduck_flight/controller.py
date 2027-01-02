@@ -372,6 +372,7 @@ class WonderDuckFlightController:
 
         self.air_int = np.zeros(14, dtype=np.float64)
         self.tilt_obs = np.zeros(2, dtype=np.float64)
+        self.pt_lp = 0.0
         self.pt_obs = 0.0
         self.pt_dc = 0.0
         self.pt_pipe = [0.0, 0.0, 0.0]
@@ -465,7 +466,7 @@ class WonderDuckFlightController:
         self.phase = "takeoff" if launch else "air"
         self.takeoff_started_at = self.sim_time
         home_ok = (
-            (0.035 <= self.z <= TRUNK_TO_FOOT_Z_M + 0.022)
+            (0.025 <= self.z <= 0.165)
             if self.hover_only
             else (abs(self.z - TRUNK_TO_FOOT_Z_M) <= 0.022)
         )
@@ -505,6 +506,7 @@ class WonderDuckFlightController:
         self.hop_save_active = False
         self.air_int.fill(0.0)
         self.tilt_obs.fill(0.0)
+        self.pt_lp = 0.0
         self.pt_obs = 0.0
         self.pt_dc = 0.0
         self.pt_pipe = [0.0, 0.0, 0.0]
@@ -1567,12 +1569,15 @@ class WonderDuckFlightController:
 
         if self.hop_save_ticks > 0:
             self.hop_save_ticks -= 1
-        eff_clr = (
-            max(0.0, float(st.pos[2]) - self.launch_height)
-            if (self.hover_only and self.phase == "takeoff" and self.launch_height is not None)
-            else clr_now
+        use_launch_clr = (
+            self.hover_only and self.phase == "takeoff" and self.launch_height is not None
         )
-        touching = st.range_age_s == 0.0 and (eff_clr < 0.020 if grounded_hint is None else bool(grounded_hint))
+        eff_clr = max(0.0, float(st.pos[2]) - self.launch_height) if use_launch_clr else clr_now
+        touching = st.range_age_s == 0.0 and (
+            eff_clr < 0.020
+            if grounded_hint is None
+            else (bool(grounded_hint) and eff_clr < 0.020 if use_launch_clr else bool(grounded_hint))
+        )
 
         # Audit #3: Takeoff cancellation & blocked-liftoff timeout (never stay pegged at 95% on ground!)
         if self.phase == "takeoff":
@@ -2240,14 +2245,18 @@ class WonderDuckFlightController:
                 cmds[0] = col_u + diff_u
                 cmds[1] = col_u - diff_u
 
-            # F405-coordinated Pitch+X lead-lag PI observer (T1_46_04):
+            # F405-coordinated 3-band Pitch+X compensator (DC boost + mid-band lead + HF roll-off):
             # Replaces commit 1b4f711's 3-tick Smith predictor (which caused a 5.5 Hz pitch limit cycle
             # starting on the bed at tof=20mm AND crushed DC pitch stiffness to 0.33, causing +12.6 deg
-            # nose-up stall). Coordinating minimal host rate damping (kd_host=0.004) with the zero-USB-delay
-            # F405 400 Hz inner loop (-42 ddeg/(rad/s)) plus 55 ms fast lead (-0.34*pt_obs) keeps wide phase
-            # margin up to Gp=220 rad/s^2/rad and 60 ms servo dead-time, while slow 0.65 s DC restoration
-            # (+0.52*pt_dc, 96% attenuated at 5.5 Hz) restores DC pitch/X stiffness (kp_dc=0.56 vs 0.35 in
-            # c54110f) to arrest aft-CoM / thrust-bias backward drift across MuJoCo and real-HW envelopes.
+            # nose-up stall). Pitch rate damping is handled solely by the zero-USB-delay F405 400 Hz
+            # inner loop (-42 ddeg/(rad/s), kd_host=0). On the host:
+            #   1) 52 ms 1st-order LPF (self.pt_lp) rolls off the ~2.5 Hz F405/servo resonance
+            #   2) 85 ms mid-band lead (-0.50*self.pt_obs) preserves phase margin under slow servos (tau_s=85 ms)
+            #   3) 0.52 s DC restoration (+0.78*self.pt_dc -> kp_dc=0.681, kx_dc=0.236) arrests aft-CoM /
+            #      thrust-bias backward drift.
+            # Verified damped across the full 63-corner pitch grid Gp=100..220 rad/s^2/rad x d_srv=20..60 ms
+            # (with 25 ms USB delay, including 12 s runs at 100/142/180/200/220 x 60 ms) AND slow-servo 3D
+            # (tau_s=85 ms, d_usb=40 ms, d_bus=20 ms: 13/14 clean cold and 13/14 warm+noisy).
             lifted_height = (z_now - self.launch_height) if self.launch_height is not None else clr_now
             airborne_xy = (lifted_height >= 0.035 or clr_now >= 0.04 or self.phase == "air") and (not touching)
             if self.phase == "takeoff" and (not self.lift_seen or lifted_height < 0.025):
@@ -2262,7 +2271,7 @@ class WonderDuckFlightController:
             elif upright <= 0.90 or saturated:
                 self.xy_int_w *= 0.90
             xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
-            k_xi_dc = 0.12 / (1.0 + 0.34 - 0.52)
+            k_xi_dc = 0.10 / (1.0 + 0.50 - 0.78)
             if (
                 self.enable_auto_trim
                 and self.phase == "air"
@@ -2285,23 +2294,23 @@ class WonderDuckFlightController:
                 self.xy_int_w[1] = clip(float(self.xy_int_w[1]) + sy_h * d_xi, -1.6, 1.6)
                 xi_b = cy_h * float(self.xy_int_w[0]) + sy_h * float(self.xy_int_w[1])
 
-            wy_h = float(st.omega_body[1])
-            pt_fb = clip(
+            pt_raw = (
                 -(
-                    0.18 * dx_b_raw
-                    + 0.15 * vx_b
-                    + 0.46 * eyr_h
-                    + 0.004 * wy_h
-                    + 0.12 * xi_b
-                    + 0.34 * self.pt_obs
+                    0.17 * dx_b_raw
+                    + 0.12 * vx_b
+                    + 0.49 * eyr_h
+                    + 0.10 * xi_b
+                    + 0.50 * self.pt_obs
                 )
-                + 0.52 * self.pt_dc,
-                -0.45,
-                0.45,
+                + 0.78 * self.pt_dc
             )
-            pt_base = 0.5 * (float(cmds[2]) + float(cmds[3]))
+            alpha_lp = 1.0 - math.exp(-CTRL_DT / 0.052)
+            self.pt_lp += alpha_lp * (pt_raw - self.pt_lp)
+            pt_fb = clip(self.pt_lp, -0.45, 0.45)
             pt_trim = self.auto_trim.hover_pitch_rad if self.enable_auto_trim else 0.0
-            pt_u = hover_w * clip(pt_fb + pt_trim, -0.45, 0.45) + (1.0 - hover_w) * pt_base
+            # Keep the delay-safe hover pitch law active across the full indoor tilt envelope
+            # (never blend back into the unretuned zero-delay LQR pitch gain at 15 deg tilt!).
+            pt_u = clip(pt_fb + pt_trim, -0.45, 0.45)
             # Measured real yaw plant is G_yaw=-215 rad/s^2/rad with 80-100 ms HX-08LCM bus lag:
             # Delay-robust linear PD + zero-delay servo observer (Kp=0.063, Kd=0.042, Kobs=0.30).
             yt_obs = 0.5 * (float(self.tilt_obs[0]) - float(self.tilt_obs[1]))
@@ -2309,8 +2318,8 @@ class WonderDuckFlightController:
             yt_u = clip(0.063 * ezr_h + 0.042 * wz_err_h - 0.30 * yt_obs, -0.30, 0.30)
             cmds[2] = clip(pt_u + yt_u, -flim, flim)
             cmds[3] = clip(pt_u - yt_u, -flim, flim)
-            alpha_pt = 1.0 - math.exp(-CTRL_DT / 0.055)
-            alpha_dc = 1.0 - math.exp(-CTRL_DT / 0.65)
+            alpha_pt = 1.0 - math.exp(-CTRL_DT / 0.085)
+            alpha_dc = 1.0 - math.exp(-CTRL_DT / 0.52)
             self.pt_obs += alpha_pt * (pt_fb - self.pt_obs)
             self.pt_dc += alpha_dc * (pt_fb - self.pt_dc)
             self.pt_pipe = [pt_fb, self.pt_pipe[0], self.pt_pipe[1]]
